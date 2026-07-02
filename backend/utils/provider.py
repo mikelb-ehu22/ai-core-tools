@@ -1,16 +1,18 @@
-"""Singleton access to the EntraID provider for OIDC authentication.
+"""Singleton access to the active OIDC provider (EntraID or Cognito).
 
-Only initialized when AICT_LOGIN=OIDC. In LOCAL mode the provider is not used.
+The concrete provider is selected by ``OIDC_PROVIDER`` env var and is only
+initialized when ``AICT_LOGIN=OIDC``. In LOCAL mode the provider is not used.
 """
 
 import os
-from typing import Optional
+from typing import Optional, Union
 from lks_idprovider_entraid import EntraIDProvider, EntraIDConfig, TokenType
+from utils.cognito_provider import CognitoProvider, get_cognito_config
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_provider_instance: Optional[EntraIDProvider] = None
+_provider_instance: Optional[Union[EntraIDProvider, CognitoProvider]] = None
 
 
 def get_entra_config() -> EntraIDConfig:
@@ -59,27 +61,37 @@ def get_entra_config() -> EntraIDConfig:
     return config
 
 
-async def initialize_provider() -> EntraIDProvider:
-    """Initialize the EntraID provider singleton; call during app startup."""
+async def initialize_provider() -> Union[EntraIDProvider, CognitoProvider]:
+    """Initialize the OIDC provider singleton; call during app startup.
+
+    The provider type is determined by the ``OIDC_PROVIDER`` environment
+    variable (``ENTRAID`` or ``COGNITO``; defaults to ``ENTRAID``).
+    """
     global _provider_instance
 
     if _provider_instance is not None:
         logger.warning("Provider already initialized, skipping re-initialization")
         return _provider_instance
 
-    config = get_entra_config()
-    provider = EntraIDProvider(config)
+    oidc_provider = os.getenv("OIDC_PROVIDER", "ENTRAID").upper()
+
+    if oidc_provider == "COGNITO":
+        config = get_cognito_config()
+        provider: Union[EntraIDProvider, CognitoProvider] = CognitoProvider(config)
+    else:
+        config = get_entra_config()  # type: ignore[assignment]
+        provider = EntraIDProvider(config)
 
     await provider.__aenter__()
 
     try:
         health = await provider.health_check()
         if health.get("status") == "healthy":
-            logger.info("✅ EntraID provider initialized and healthy")
+            logger.info(f"✅ {oidc_provider} provider initialized and healthy")
         else:
-            logger.warning(f"⚠️  EntraID provider initialized but unhealthy: {health}")
+            logger.warning(f"⚠️  {oidc_provider} provider initialized but unhealthy: {health}")
     except Exception as e:
-        logger.error(f"❌ EntraID provider health check failed: {e}")
+        logger.error(f"❌ {oidc_provider} provider health check failed: {e}")
 
     _provider_instance = provider
     return provider
@@ -102,7 +114,7 @@ async def shutdown_provider():
         _provider_instance = None
 
 
-def get_provider() -> EntraIDProvider:
+def get_provider() -> Union[EntraIDProvider, CognitoProvider]:
     """Return the provider singleton for use as a FastAPI dependency.
 
     Raises:

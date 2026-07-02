@@ -62,6 +62,8 @@ export { useTheme } from './themes/ThemeContext';
 
 // Export auth
 export { OIDCProvider } from './auth/OIDCProvider';
+export { CognitoProvider } from './auth/CognitoProvider';
+export type { CognitoAuthConfig } from './auth/CognitoProvider';
 export { AuthProvider } from './auth/AuthConfig';
 export { useAuth } from './auth/AuthContext';
 
@@ -82,6 +84,7 @@ export type {
   LibraryConfig
 } from './core/types';
 export type { AuthProps } from './auth/AuthConfig';
+export type { OidcProvider } from './contexts/DeploymentModeContext';
 
 // Export base pages (clients can reuse or override)
 export { default as AppsPage } from './pages/AppsPage';

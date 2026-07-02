@@ -33,6 +33,8 @@ const getConfig = (key: string, fallback: string = ''): string => {
   return runtimeConfig?.[key] || import.meta.env[key] || fallback;
 };
 
+const _authProvider = getConfig('VITE_AUTH_PROVIDER', 'entraid').toLowerCase() as 'entraid' | 'cognito';
+
 const demoConfig: LibraryConfig = {
   name: 'Mattin AI',
   logo: '/mattin-small.png',
@@ -57,13 +59,23 @@ const demoConfig: LibraryConfig = {
   
   authProps: {
     enabled: getConfig('VITE_OIDC_ENABLED') === 'true',
-    oidc: {
+    provider: _authProvider,
+    oidc: _authProvider !== 'cognito' ? {
       authority: getConfig('VITE_OIDC_AUTHORITY'),
       client_id: getConfig('VITE_OIDC_CLIENT_ID'),
       callbackPath: '/auth/success',
       scope: getConfig('VITE_OIDC_SCOPE', 'openid profile email'),
-      audience: getConfig('VITE_OIDC_AUDIENCE')
-    }
+      audience: getConfig('VITE_OIDC_AUDIENCE'),
+    } : undefined,
+    cognito: _authProvider === 'cognito' ? {
+      region: getConfig('VITE_COGNITO_REGION'),
+      userPoolId: getConfig('VITE_COGNITO_USER_POOL_ID'),
+      clientId: getConfig('VITE_COGNITO_CLIENT_ID'),
+      domain: getConfig('VITE_COGNITO_DOMAIN'),
+      redirectSignIn: getConfig('VITE_COGNITO_REDIRECT_URI', `${globalThis.location?.origin ?? 'http://localhost:5173'}/auth/success`),
+      redirectSignOut: getConfig('VITE_COGNITO_SIGN_OUT_URI', globalThis.location?.origin ?? 'http://localhost:5173'),
+      scope: getConfig('VITE_COGNITO_SCOPE', 'openid profile email'),
+    } : undefined,
   },
   
   apiConfig: {

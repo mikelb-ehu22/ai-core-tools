@@ -28,6 +28,11 @@ class AuthConfig:
 
     OAUTH_PROVIDER: str = "ENTRAID"
 
+    # OIDC provider selection (when AICT_LOGIN=OIDC):
+    #   ENTRAID  — Microsoft Entra ID / Azure AD (default)
+    #   COGNITO  — Amazon Cognito
+    OIDC_PROVIDER: str = "ENTRAID"
+
     GOOGLE_CLIENT_ID: Optional[str] = None
     GOOGLE_CLIENT_SECRET: Optional[str] = None
     GOOGLE_DISCOVERY_URL: str = 'https://accounts.google.com/.well-known/openid-configuration'
@@ -47,6 +52,14 @@ class AuthConfig:
     ENTRA_TENANT_ID: Optional[str] = None
     ENTRA_REDIRECT_URI: str = DEFAULT_LOCAL_CALLBACK_URI
 
+    # Amazon Cognito configuration (used when OIDC_PROVIDER=COGNITO)
+    COGNITO_REGION: Optional[str] = None
+    COGNITO_USER_POOL_ID: Optional[str] = None
+    COGNITO_CLIENT_ID: Optional[str] = None
+    COGNITO_VALIDATE_AUDIENCE: bool = True
+    COGNITO_VALIDATE_ISSUER: bool = True
+    COGNITO_LEEWAY: int = 0
+
     @classmethod
     def load_config(cls):
         """Load configuration from environment variables"""
@@ -54,6 +67,12 @@ class AuthConfig:
         if cls.OAUTH_PROVIDER not in ['GOOGLE', 'ENTRAID']:
             logger.warning(f"Invalid OAUTH_PROVIDER value '{cls.OAUTH_PROVIDER}', defaulting to ENTRAID")
             cls.OAUTH_PROVIDER = 'ENTRAID'
+
+        # OIDC provider (only relevant when AICT_LOGIN=OIDC)
+        cls.OIDC_PROVIDER = os.getenv('OIDC_PROVIDER', 'ENTRAID').upper()
+        if cls.OIDC_PROVIDER not in ['ENTRAID', 'COGNITO']:
+            logger.warning(f"Invalid OIDC_PROVIDER value '{cls.OIDC_PROVIDER}', defaulting to ENTRAID")
+            cls.OIDC_PROVIDER = 'ENTRAID'
 
         cls.GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID')
         cls.GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET')
@@ -65,6 +84,13 @@ class AuthConfig:
         cls.ENTRA_TENANT_ID = os.getenv('ENTRA_TENANT_ID')
         cls.ENTRA_REDIRECT_URI = os.getenv('ENTRA_REDIRECT_URI', cls.DEFAULT_LOCAL_CALLBACK_URI)
         cls.FRONTEND_URL = os.getenv('FRONTEND_URL', cls.FRONTEND_URL)
+
+        cls.COGNITO_REGION = os.getenv('COGNITO_REGION')
+        cls.COGNITO_USER_POOL_ID = os.getenv('COGNITO_USER_POOL_ID')
+        cls.COGNITO_CLIENT_ID = os.getenv('COGNITO_CLIENT_ID')
+        cls.COGNITO_VALIDATE_AUDIENCE = os.getenv('COGNITO_VALIDATE_AUDIENCE', 'true').lower() == 'true'
+        cls.COGNITO_VALIDATE_ISSUER = os.getenv('COGNITO_VALIDATE_ISSUER', 'true').lower() == 'true'
+        cls.COGNITO_LEEWAY = int(os.getenv('COGNITO_LEEWAY', '0'))
 
         cls.JWT_ALGORITHM = os.getenv('JWT_ALGORITHM', cls.JWT_ALGORITHM)
         cls.JWT_EXPIRATION_HOURS = int(os.getenv('JWT_EXPIRATION_HOURS', cls.JWT_EXPIRATION_HOURS))
@@ -118,6 +144,8 @@ class AuthConfig:
         """Log the current configuration status"""
         logger.info(f"[LOCK] Login mode: {cls.LOGIN_MODE}")
         logger.info(f"[KEY] OAuth Provider: {cls.OAUTH_PROVIDER}")
+        if cls.LOGIN_MODE == 'OIDC':
+            logger.info(f"[KEY] OIDC Provider: {cls.OIDC_PROVIDER}")
 
         if cls.is_oauth_configured():
             cls._log_configured_oauth_status()
@@ -134,6 +162,11 @@ class AuthConfig:
         if cls.OAUTH_PROVIDER == 'ENTRAID':
             logger.info("[OK] EntraID (Azure AD) OAuth is properly configured")
             logger.info(f"   Tenant ID: {cls.ENTRA_TENANT_ID}")
+
+        if cls.LOGIN_MODE == 'OIDC' and cls.OIDC_PROVIDER == 'COGNITO':
+            if cls.COGNITO_REGION and cls.COGNITO_USER_POOL_ID and cls.COGNITO_CLIENT_ID:
+                logger.info("[OK] Amazon Cognito OIDC provider is properly configured")
+                logger.info(f"   User Pool: {cls.COGNITO_USER_POOL_ID} ({cls.COGNITO_REGION})")
 
     @classmethod
     def _log_unconfigured_oauth_status(cls) -> None:
@@ -161,6 +194,8 @@ class AuthConfig:
             return bool(cls.GOOGLE_CLIENT_ID and cls.GOOGLE_CLIENT_SECRET)
         elif cls.OAUTH_PROVIDER == 'ENTRAID':
             return bool(cls.ENTRA_CLIENT_ID and cls.ENTRA_CLIENT_SECRET and cls.ENTRA_TENANT_ID)
+        if cls.LOGIN_MODE == 'OIDC' and cls.OIDC_PROVIDER == 'COGNITO':
+            return bool(cls.COGNITO_REGION and cls.COGNITO_USER_POOL_ID and cls.COGNITO_CLIENT_ID)
         return False
 
     @classmethod

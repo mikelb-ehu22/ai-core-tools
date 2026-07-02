@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import type { ReactNode } from 'react';
 import { authService } from '../services/auth';
 import { OIDCContext } from '../auth/OIDCProvider';
+import { CognitoContext } from '../auth/CognitoProvider';
 import { configService } from '../core/ConfigService';
 
 export interface User {
@@ -85,19 +86,28 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   const oidcContext = useContext(OIDCContext);
+  const cognitoContext = useContext(CognitoContext);
+
+  // Resolve the bearer token and loading state regardless of provider.
+  // Priority: EntraID OIDC → Cognito → LOCAL (cookie, no bearer).
+  const bearerToken: string | null = oidcContext?.user?.id_token
+    ?? (cognitoContext?.isAuthenticated ? authService.getOIDCToken() : null)
+    ?? null;
+
+  const providerLoading: boolean =
+    oidcContext?.loading ?? cognitoContext?.loading ?? false;
 
   const refreshUser = useCallback(async () => {
     try {
+      const resolved = await fetchUserFromBackend(bearerToken);
+
+      if (resolved) {
+        setUser(resolved);
+        return;
+      }
+
+      // Backend unreachable and we have an EntraID profile — fall back.
       if (oidcContext?.user) {
-        const token = oidcContext.user.id_token ?? null;
-        const resolved = await fetchUserFromBackend(token);
-
-        if (resolved) {
-          setUser(resolved);
-          return;
-        }
-
-        // Backend unreachable — fall back to OIDC profile fields.
         const oidcUser = oidcContext.user;
         setUser({
           user_id: 0,
@@ -111,38 +121,37 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
           is_editor: false,
         });
       } else {
-        // LOCAL mode: httpOnly cookie sent automatically; no bearer needed.
-        const resolved = await fetchUserFromBackend(null);
-        setUser(resolved);
+        setUser(null);
       }
     } catch {
       setUser(null);
     }
-  }, [oidcContext?.user]);
+  }, [bearerToken, oidcContext?.user]);
 
   const logout = useCallback(async () => {
     if (oidcContext?.user) {
       await oidcContext.logout();
+    } else if (cognitoContext) {
+      await cognitoContext.logout();
     } else {
       await authService.logout();
     }
     setUser(null);
-  }, [oidcContext?.user, oidcContext?.logout]);
+  }, [oidcContext?.user, oidcContext?.logout, cognitoContext]);
 
   useEffect(() => {
     const initializeUser = async () => {
       try {
+        const resolved = await fetchUserFromBackend(bearerToken);
+
+        if (resolved) {
+          setUser(resolved);
+          setLoading(false);
+          return;
+        }
+
+        // Backend unreachable and we have an EntraID profile — fall back.
         if (oidcContext?.user) {
-          const token = oidcContext.user.id_token ?? null;
-          const resolved = await fetchUserFromBackend(token);
-
-          if (resolved) {
-            setUser(resolved);
-            setLoading(false);
-            return;
-          }
-
-          // Backend unreachable — fall back to OIDC profile fields.
           const oidcUser = oidcContext.user;
           setUser({
             user_id: 0,
@@ -156,8 +165,7 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
             is_editor: false,
           });
         } else {
-          const resolved = await fetchUserFromBackend(null);
-          setUser(resolved);
+          setUser(null);
         }
       } catch {
         setUser(null);
@@ -166,17 +174,19 @@ export const UserProvider: React.FC<UserProviderProps> = ({ children }) => {
       }
     };
 
-    if (!oidcContext?.loading) {
+    if (!providerLoading) {
       initializeUser();
     }
-  }, [oidcContext?.user, oidcContext?.loading]);
+  // Re-run when the provider finishes loading or the token changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providerLoading, bearerToken]);
 
-  // Mirrors OIDC loading to prevent auth-flash during callback or silent-renew.
+  // Mirrors provider loading to prevent auth-flash during callback or silent-renew.
   useEffect(() => {
-    if (oidcContext) {
-      setLoading(oidcContext.loading);
+    if (oidcContext || cognitoContext) {
+      setLoading(providerLoading);
     }
-  }, [oidcContext?.loading]);
+  }, [providerLoading, oidcContext, cognitoContext]);
 
   const value: UserContextType = useMemo(
     () => ({

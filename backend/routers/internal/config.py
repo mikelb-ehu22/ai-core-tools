@@ -31,8 +31,11 @@ async def get_config(db: Session = Depends(get_db)):
     In SaaS mode also returns per-tier resource limits fetched from TierConfigRepository.
     """
     saas = is_saas_mode()
-    return {
+    config: dict = {
         "deployment_mode": "saas" if saas else "self_managed",
         "auth_mode": AuthConfig.LOGIN_MODE.lower(),
         "tiers": _build_tiers(db) if saas else None,
     }
+    if AuthConfig.LOGIN_MODE == "OIDC":
+        config["oidc_provider"] = AuthConfig.OIDC_PROVIDER.lower()
+    return config

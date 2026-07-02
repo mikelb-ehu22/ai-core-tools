@@ -42,7 +42,9 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // env/runtime OIDC flag so early requests (e.g. CapabilitiesContext) already
 // use the correct mode before the context resolves /internal/config.
 const _rc = (globalThis as Record<string, unknown>).__RUNTIME_CONFIG__ as Record<string, string> | undefined;
-const _oidcDefault = _rc?.VITE_OIDC_ENABLED === undefined
+// Treat empty string the same as undefined — config.js uses "" as a placeholder
+// meaning "fall through to the Vite env var".
+const _oidcDefault = !_rc?.VITE_OIDC_ENABLED
   ? import.meta.env.VITE_OIDC_ENABLED === 'true'
   : _rc.VITE_OIDC_ENABLED === 'true';
 let _apiAuthMode: 'oidc' | 'local' = _oidcDefault ? 'oidc' : 'local';

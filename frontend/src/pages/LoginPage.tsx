@@ -177,7 +177,7 @@ function LoginPage() {
   const auth = useAuth();
   const { theme } = useTheme();
 
-  const { isSaasMode, isLoading: configLoading, authMode } = useDeploymentMode();
+  const { isSaasMode, isLoading: configLoading, authMode, oidcProvider } = useDeploymentMode();
 
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/apps';
 
@@ -391,7 +391,33 @@ function LoginPage() {
               </form>
             )}
 
-            {!configLoading && authMode === 'oidc' && (
+            {!configLoading && authMode === 'oidc' && oidcProvider === 'cognito' && (
+              <button
+                type="button"
+                onClick={handleOIDCLogin}
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-3 px-4 py-3.5 rounded-xl border-2 font-semibold border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600 hover:border-[var(--color-primary)] hover:shadow-md transition-all duration-200 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                ) : (
+                  /* Amazon smile icon */
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect width="24" height="24" rx="4" fill="#FF9900" />
+                    <path d="M6 13.5c3.3 1.8 7.7 1.8 11 0" stroke="white" strokeWidth="1.5" strokeLinecap="round" />
+                    <path d="M17 13.5l1.5 1-1.5.5" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M8 8.5c0-.8.7-1.5 1.5-1.5h5c.8 0 1.5.7 1.5 1.5v3c0 .8-.7 1.5-1.5 1.5h-5C8.7 13 8 12.3 8 11.5v-3z" fill="white" />
+                    <path d="M10.5 10h3M12 9v2" stroke="#FF9900" strokeWidth="1" strokeLinecap="round" />
+                  </svg>
+                )}
+                {loading ? 'Signing in...' : 'Sign in with Amazon Cognito'}
+              </button>
+            )}
+
+            {!configLoading && authMode === 'oidc' && oidcProvider !== 'cognito' && (
               <button
                 type="button"
                 onClick={handleOIDCLogin}

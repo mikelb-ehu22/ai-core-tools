@@ -34,6 +34,11 @@ class AuthService {
     this.oidcAccessToken = user.id_token ?? null;
   }
 
+  /** Stores a raw ID token string directly (used by CognitoProvider). */
+  setRawToken(token: string) {
+    this.oidcAccessToken = token;
+  }
+
   getOIDCToken(): string | null {
     return this.oidcAccessToken;
   }

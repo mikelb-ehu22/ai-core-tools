@@ -84,16 +84,17 @@ async def lifespan(app: FastAPI):
         AuthConfig.load_config()
 
         if AuthConfig.LOGIN_MODE == "OIDC":
-            logger.info("🔐 Initializing EntraID provider for OIDC authentication")
+            oidc_provider = AuthConfig.OIDC_PROVIDER
+            logger.info(f"🔐 Initializing {oidc_provider} provider for OIDC authentication")
             await initialize_provider()
             
             # Override the default provider dependency
             app.dependency_overrides[get_default_provider] = get_provider
-            logger.info("✅ EntraID provider initialized successfully")
+            logger.info(f"✅ {oidc_provider} provider initialized successfully")
         else:
             logger.warning(
                 f"⚠️  Running in {AuthConfig.LOGIN_MODE} mode - "
-                "EntraID provider NOT initialized (development/testing only)"
+                "OIDC provider NOT initialized (development/testing only)"
             )
         
         from plugins.registry import plugin_registry

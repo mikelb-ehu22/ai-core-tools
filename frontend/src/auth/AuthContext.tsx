@@ -1,10 +1,23 @@
 import { useContext } from 'react';
 import { OIDCContext } from './OIDCProvider';
+import { CognitoContext } from './CognitoProvider';
 import { useUser } from '../contexts/UserContext';
 
 export const useAuth = () => {
   const oidcContext = useContext(OIDCContext);
+  const cognitoContext = useContext(CognitoContext);
   const userContext = useUser();
+
+  // Cognito auth takes priority when configured
+  if (cognitoContext) {
+    return {
+      user: null,
+      isAuthenticated: cognitoContext.isAuthenticated,
+      login: cognitoContext.login,
+      logout: cognitoContext.logout,
+      loading: cognitoContext.loading,
+    };
+  }
 
   // Return OIDC auth if available, otherwise session auth
   if (oidcContext) {
