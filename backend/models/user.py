@@ -14,7 +14,7 @@ class PlatformRole(str, enum.Enum):
 class User(Base):
     __tablename__ = 'User'
     user_id = Column(Integer, primary_key=True)
-    email = Column(String(255))
+    email = Column(String(255), unique=True, nullable=False)
     name = Column(String(255))
     create_date = Column(DateTime, default=datetime.now)
     is_active = Column(Boolean, default=True, nullable=False)

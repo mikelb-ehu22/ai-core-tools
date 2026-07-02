@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, text
 from models.user import User, PlatformRole
 from models.api_key import APIKey
 from models.app import App
@@ -54,9 +54,16 @@ class UserService:
 
     @staticmethod
     def get_or_create_user(db: Session, email: str, name: str = None) -> Tuple[User, bool]:
-        """Get existing user or create one. Returns (user, created)."""
+        """Get existing user or create one atomically. Returns (user, created)."""
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:email))"),
+            {"email": email},
+        )
+
         user_repo = UserRepository(db)
 
+        # Re-read after acquiring the lock — a concurrent request may have
+        # already created the user while we were waiting.
         user = user_repo.get_by_email(email)
 
         if user:
