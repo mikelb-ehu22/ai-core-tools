@@ -312,7 +312,7 @@ function AgentFormPage() {
         rag_search_type: response.rag_search_type ?? 'similarity',
         rag_score_threshold: response.rag_score_threshold ?? null,
         rag_max_retrieval_calls: response.rag_max_retrieval_calls ?? 4,
-        rag_fixed_filters: (response.rag_fixed_filters ?? []).map((f) => ({
+        rag_fixed_filters: (response.rag_fixed_filters ?? []).map((f: RagFixedFilter) => ({
           ...f,
           _key: Math.random().toString(36).slice(2),
         }))

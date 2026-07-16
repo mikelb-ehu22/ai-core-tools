@@ -307,7 +307,7 @@ export function useSiloSearch(
         timestamp: Date.now(),
       });
       // Extract _id from metadata and set as top-level id field
-      const resultsWithIds = (response.results || []).map((result: SearchResult) => ({
+      const resultsWithIds = ((response as { results?: SearchResult[] }).results || []).map((result: SearchResult) => ({
         ...result,
         id: result.metadata?._id as string | undefined,
       }));
@@ -468,7 +468,7 @@ export function useSiloSearch(
         },
       );
       const clientMs = Math.round(performance.now() - t0);
-      const resultsWithIds = ((data.results ?? []) as SearchResult[]).map((r: SearchResult) => ({
+      const resultsWithIds = ((data as { results?: SearchResult[] }).results ?? []).map((r: SearchResult) => ({
         ...r,
         id: r.metadata?._id as string | undefined,
       }));

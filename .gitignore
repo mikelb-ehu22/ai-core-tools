@@ -64,3 +64,4 @@ reports/
 .claude/agent-memory/
 **/.claude/agent-memory/
 .claude/settings.local.json
+backend/app/repositories/*

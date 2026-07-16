@@ -140,12 +140,13 @@ class ApiService {
     throw new ApiError(message, response.status);
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async request(
     endpoint: string,
     options: RequestInit = {},
     _isRetryAfterRefresh = false,
     _requestOptions: { suppressAuthRedirect?: boolean } = {},
-  ): Promise<unknown> {
+  ): Promise<any> {
     const url = `${this.baseURL}${endpoint}`;
     const authHeaders = this.buildAuthHeaders(
       typeof options.method === 'string' ? options.method : 'GET',
