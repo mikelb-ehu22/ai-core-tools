@@ -1050,6 +1050,7 @@ async def test_system_ai_service_connection_with_config(
             "extra_config": build_extra_config(
                 getattr(config, "aws_access_key_id", None),
                 getattr(config, "aws_region", None),
+                getattr(config, "aws_session_token", None),
             ),
         }
         result = AIServiceService.test_connection_with_config(service_config)
@@ -1313,6 +1314,7 @@ async def test_system_embedding_service_connection_with_config(
             "extra_config": build_extra_config(
                 getattr(config, "aws_access_key_id", None),
                 getattr(config, "aws_region", None),
+                getattr(config, "aws_session_token", None),
             ),
         }
         return EmbeddingServiceService.test_connection_with_config(service_config)

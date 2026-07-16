@@ -616,6 +616,21 @@ async def marketplace_chat(
             "token": jwt_token,
         }
 
+        # Resolve Identity Pool credentials for Bedrock agents (non-blocking; skipped when not configured)
+        if jwt_token and hasattr(request.app.state, "cognito_identity_service"):
+            import asyncio as _asyncio
+            try:
+                _identity_svc = request.app.state.cognito_identity_service
+                _raw = await _asyncio.to_thread(_identity_svc.get_aws_credentials, jwt_token)
+                user_context["aws_identity_pool_creds"] = {
+                    "access_key_id": _raw.access_key_id,
+                    "secret_access_key": _raw.secret_access_key,
+                    "session_token": _raw.session_token,
+                }
+                logger.debug("Identity Pool credentials resolved for Bedrock access (marketplace chat)")
+            except Exception as _idp_exc:
+                logger.warning("Identity Pool credential exchange failed (marketplace chat): %s", _idp_exc)
+
         all_file_references = await fms.resolve_chat_files(
             files=files,
             file_reference_ids=parsed_refs,
@@ -689,6 +704,21 @@ async def marketplace_chat_stream(
             "app_id": agent.app_id,
             "token": jwt_token,
         }
+
+        # Resolve Identity Pool credentials for Bedrock agents (non-blocking; skipped when not configured)
+        if jwt_token and hasattr(request.app.state, "cognito_identity_service"):
+            import asyncio as _asyncio
+            try:
+                _identity_svc = request.app.state.cognito_identity_service
+                _raw = await _asyncio.to_thread(_identity_svc.get_aws_credentials, jwt_token)
+                user_context["aws_identity_pool_creds"] = {
+                    "access_key_id": _raw.access_key_id,
+                    "secret_access_key": _raw.secret_access_key,
+                    "session_token": _raw.session_token,
+                }
+                logger.debug("Identity Pool credentials resolved for Bedrock access (marketplace stream)")
+            except Exception as _idp_exc:
+                logger.warning("Identity Pool credential exchange failed (marketplace stream): %s", _idp_exc)
 
         fms = FileManagementService()
         all_file_references = await fms.resolve_chat_files(

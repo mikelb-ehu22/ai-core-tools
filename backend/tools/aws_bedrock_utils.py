@@ -44,17 +44,25 @@ def parse_extra_config(raw: Any) -> dict:
     return {}
 
 
-def build_extra_config(aws_access_key_id: Optional[str], aws_region: Optional[str]) -> Optional[str]:
+def build_extra_config(
+    aws_access_key_id: Optional[str],
+    aws_region: Optional[str],
+    aws_session_token: Optional[str] = None,
+) -> Optional[str]:
     """Serialise the non-secret Bedrock fields into an ``extra_config`` JSON string.
 
-    Returns ``None`` when both fields are empty so the column stays NULL
-    for non-Bedrock services.
+    Returns ``None`` when all fields are empty so the column stays NULL
+    for non-Bedrock services.  ``aws_session_token`` is transient — only
+    included when building a one-shot test-connection config, never stored
+    in the database via the normal create/update path.
     """
     data = {}
     if aws_access_key_id:
         data["aws_access_key_id"] = aws_access_key_id.strip()
     if aws_region:
         data["aws_region"] = aws_region.strip()
+    if aws_session_token:
+        data["aws_session_token"] = aws_session_token.strip()
     return json.dumps(data) if data else None
 
 
@@ -69,10 +77,46 @@ def resolve_bedrock_credentials(service) -> dict:
     region = (cfg.get("aws_region") or "").strip() or DEFAULT_BEDROCK_REGION
     access_key_id = (cfg.get("aws_access_key_id") or "").strip()
     secret_access_key = (getattr(service, "api_key", None) or "").strip()
+    session_token = (cfg.get("aws_session_token") or "").strip() or None
 
     creds = {"region_name": region}
     if access_key_id:
         creds["aws_access_key_id"] = access_key_id
     if secret_access_key:
         creds["aws_secret_access_key"] = secret_access_key
+    if session_token:
+        creds["aws_session_token"] = session_token
     return creds
+
+
+def resolve_bedrock_credentials_from_identity_pool(
+    identity_pool_creds: dict,
+    fallback_region: Optional[str] = None,
+) -> dict:
+    """Build boto3/LangChain kwargs from Cognito Identity Pool temporary credentials.
+
+    Replaces the static ``resolve_bedrock_credentials`` step when the user is
+    authenticated via Cognito and an Identity Pool is configured.  The dict
+    accepted here matches the ``user_context["aws_identity_pool_creds"]`` key
+    set by the chat router.
+
+    Args:
+        identity_pool_creds: Dict with keys ``access_key_id``, ``secret_access_key``,
+            and ``session_token`` (as produced by :class:`CognitoIdentityService`).
+        fallback_region: AWS region to use when not supplied in the creds dict.
+            Falls back to :data:`DEFAULT_BEDROCK_REGION` when also absent.
+
+    Returns:
+        Dict ready to be unpacked as ``**kwargs`` into ``ChatBedrockConverse``.
+    """
+    region = (
+        identity_pool_creds.get("region_name")
+        or fallback_region
+        or DEFAULT_BEDROCK_REGION
+    )
+    return {
+        "region_name": region,
+        "aws_access_key_id": identity_pool_creds["access_key_id"],
+        "aws_secret_access_key": identity_pool_creds["secret_access_key"],
+        "aws_session_token": identity_pool_creds["session_token"],
+    }

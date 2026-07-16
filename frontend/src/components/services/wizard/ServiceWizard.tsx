@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useAwsCredentials } from '../../../auth/useAwsCredentials';
 import Modal from '../../ui/Modal';
 import { StepperContainer } from '../../ui/Stepper';
 import type { StepDefinition, StepStatus } from '../../ui/Stepper';
@@ -56,6 +57,7 @@ function ServiceWizard({
   onClose,
   onSave,
 }: Readonly<ServiceWizardProps>) {
+  const awsCredentials = useAwsCredentials();
   const [provider, setProvider] = useState('');
   const [credentials, setCredentials] = useState<CredentialsState>(EMPTY_CREDENTIALS);
   const [selectedModel, setSelectedModel] = useState<ProviderModelInfo | null>(null);
@@ -103,6 +105,19 @@ function ServiceWizard({
   }, [isOpen, mode, initialService]);
 
   const descriptor = getProviderDescriptor(provider);
+  const bedrockViaIdentityPool = provider === 'Bedrock' && !!awsCredentials;
+
+  // Auto-fill Identity Pool credentials into the credentials state whenever
+  // the user selects Bedrock while an Identity Pool is active.
+  useEffect(() => {
+    if (!bedrockViaIdentityPool || !awsCredentials) return;
+    setCredentials((prev) => ({
+      ...prev,
+      api_key: awsCredentials.secretAccessKey,
+      aws_access_key_id: awsCredentials.accessKeyId,
+      aws_session_token: awsCredentials.sessionToken,
+    }));
+  }, [bedrockViaIdentityPool, awsCredentials]);
 
   const autoName = useMemo(() => {
     if (!provider) return '';
@@ -119,7 +134,7 @@ function ServiceWizard({
       case 'provider':
         return !provider;
       case 'credentials':
-        return isCredentialsStepDisabled(descriptor, credentials);
+        return isCredentialsStepDisabled(descriptor, credentials, bedrockViaIdentityPool);
       case 'model':
         if (!descriptor?.supportsModelListing) return !manualModelName.trim();
         return !selectedModel;
@@ -167,6 +182,7 @@ function ServiceWizard({
       supports_video: supportsVideo,
       aws_access_key_id: credentials.aws_access_key_id?.trim() || undefined,
       aws_region: credentials.aws_region?.trim() || undefined,
+      aws_session_token: credentials.aws_session_token?.trim() || undefined,
     };
   };
 
@@ -252,6 +268,7 @@ function ServiceWizard({
                 mode={mode}
                 value={credentials}
                 onChange={setCredentials}
+                hasIdentityPool={bedrockViaIdentityPool}
               />
             )}
             {STEPS[currentStep].id === 'model' && (
@@ -305,8 +322,13 @@ function ensureUnique(base: string, existing: readonly string[]): string {
 function isCredentialsStepDisabled(
   descriptor: ReturnType<typeof getProviderDescriptor>,
   credentials: CredentialsState,
+  bedrockViaIdentityPool = false,
 ): boolean {
   if (!descriptor) return true;
+  // When Identity Pool provides the Bedrock credentials, only region is required.
+  if (bedrockViaIdentityPool) {
+    return !credentials.aws_region?.trim();
+  }
   if (descriptor.apiKey === 'required' && !credentials.api_key.trim()) return true;
   if (descriptor.needsBaseUrl && !credentials.base_url.trim()) return true;
   const manualFields = descriptor.manualFields ?? [];

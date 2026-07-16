@@ -678,6 +678,21 @@ async def chat_with_agent(
             "token": jwt_token,
         }
 
+        # Resolve Identity Pool credentials for Bedrock agents (non-blocking; skipped when not configured)
+        if jwt_token and hasattr(request.app.state, "cognito_identity_service"):
+            import asyncio as _asyncio
+            try:
+                _identity_svc = request.app.state.cognito_identity_service
+                _raw = await _asyncio.to_thread(_identity_svc.get_aws_credentials, jwt_token)
+                user_context["aws_identity_pool_creds"] = {
+                    "access_key_id": _raw.access_key_id,
+                    "secret_access_key": _raw.secret_access_key,
+                    "session_token": _raw.session_token,
+                }
+                logger.debug("Identity Pool credentials resolved for Bedrock access")
+            except Exception as _idp_exc:
+                logger.warning("Identity Pool credential exchange failed: %s", _idp_exc)
+
         all_file_references = await fms.resolve_chat_files(
             files=files,
             file_reference_ids=parsed_file_references,
@@ -687,7 +702,6 @@ async def chat_with_agent(
             has_memory=bool(agent.has_memory),
         )
 
-        execution_service = AgentExecutionService()
         result = await execution_service.execute_agent_chat_with_file_refs(
             agent_id=agent_id,
             message=message,
@@ -757,6 +771,21 @@ async def chat_with_agent_stream(
             "app_id": app_id,
             "token": jwt_token,
         }
+
+        # Resolve Identity Pool credentials for Bedrock agents (non-blocking; skipped when not configured)
+        if jwt_token and hasattr(request.app.state, "cognito_identity_service"):
+            import asyncio as _asyncio
+            try:
+                _identity_svc = request.app.state.cognito_identity_service
+                _raw = await _asyncio.to_thread(_identity_svc.get_aws_credentials, jwt_token)
+                user_context["aws_identity_pool_creds"] = {
+                    "access_key_id": _raw.access_key_id,
+                    "secret_access_key": _raw.secret_access_key,
+                    "session_token": _raw.session_token,
+                }
+                logger.debug("Identity Pool credentials resolved for Bedrock access")
+            except Exception as _idp_exc:
+                logger.warning("Identity Pool credential exchange failed (stream): %s", _idp_exc)
 
         fms = FileManagementService()
         all_file_references = await fms.resolve_chat_files(

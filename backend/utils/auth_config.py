@@ -60,6 +60,10 @@ class AuthConfig:
     COGNITO_VALIDATE_ISSUER: bool = True
     COGNITO_LEEWAY: int = 0
 
+    # Amazon Cognito Identity Pool (optional — enables server-side AWS credential exchange)
+    COGNITO_IDENTITY_POOL_ID: Optional[str] = None
+    COGNITO_IDENTITY_POOL_REGION: Optional[str] = None  # defaults to COGNITO_REGION
+
     @classmethod
     def load_config(cls):
         """Load configuration from environment variables"""
@@ -91,6 +95,8 @@ class AuthConfig:
         cls.COGNITO_VALIDATE_AUDIENCE = os.getenv('COGNITO_VALIDATE_AUDIENCE', 'true').lower() == 'true'
         cls.COGNITO_VALIDATE_ISSUER = os.getenv('COGNITO_VALIDATE_ISSUER', 'true').lower() == 'true'
         cls.COGNITO_LEEWAY = int(os.getenv('COGNITO_LEEWAY', '0'))
+        cls.COGNITO_IDENTITY_POOL_ID = os.getenv('COGNITO_IDENTITY_POOL_ID')
+        cls.COGNITO_IDENTITY_POOL_REGION = os.getenv('COGNITO_IDENTITY_POOL_REGION', cls.COGNITO_REGION)
 
         cls.JWT_ALGORITHM = os.getenv('JWT_ALGORITHM', cls.JWT_ALGORITHM)
         cls.JWT_EXPIRATION_HOURS = int(os.getenv('JWT_EXPIRATION_HOURS', cls.JWT_EXPIRATION_HOURS))

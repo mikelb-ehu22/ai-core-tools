@@ -164,6 +164,11 @@ class ProviderModelsService:
         The secret access key travels in ``api_key`` (so it reuses the
         masking machinery); the access key id and region are non-secret
         identifiers carried in dedicated fields.
+
+        When a Cognito Identity Pool session token is supplied
+        (``aws_session_token``), the ``api_key`` (secret access key) must
+        still be present because it is part of the temporary STS credential
+        set returned by the Identity Pool.
         """
         access_key_id = (req.aws_access_key_id or "").strip()
         region = (req.aws_region or "").strip()

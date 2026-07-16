@@ -1,0 +1,126 @@
+AWS IAM — Cognito Identity Pool Role Setup for Bedrock
+=======================================================
+
+Esta guía describe los dos documentos JSON que necesitas configurar en AWS IAM
+para que el Identity Pool de Cognito emita credenciales temporales con acceso a Bedrock.
+
+DÓNDE SE CONFIGURA CADA JSON
+------------------------------
+
+1. Trust Policy  →  IAM > Roles > <TuRol-CognitoAuthenticatedRole> > Trust relationships > Edit trust policy
+2. Permission Policy  →  IAM > Roles > <TuRol-CognitoAuthenticatedRole> > Permissions > Add permissions > Create inline policy (o adjunta una política administrada)
+
+El rol habitualmente se llama algo como:
+  Cognito_<NombreIdentityPool>Auth_Role   (para usuarios autenticados)
+  Cognito_<NombreIdentityPool>Unauth_Role (para invitados — NO necesita Bedrock)
+
+Si aún no existe, créalo en IAM y vincúlalo al Identity Pool en:
+  Amazon Cognito > Identity pools > <TuPool> > User access > Authenticated role
+
+
+===========================================================================
+1. TRUST POLICY  (pestaña "Trust relationships" del rol IAM)
+===========================================================================
+
+Sustituye <IDENTITY_POOL_ID> por tu valor, p. ej.: eu-west-1:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "cognito-identity.amazonaws.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "cognito-identity.amazonaws.com:aud": "<IDENTITY_POOL_ID>"
+        },
+        "ForAnyValue:StringLike": {
+          "cognito-identity.amazonaws.com:amr": "authenticated"
+        }
+      }
+    }
+  ]
+}
+
+
+===========================================================================
+2. PERMISSION POLICY  (pestaña "Permissions" del rol IAM)
+===========================================================================
+
+Acceso completo a Amazon Bedrock (modelos fundacionales, invocación, agentes, guardrails, etc.).
+Si quieres restringirlo, sustituye "bedrock:*" por las acciones específicas que necesites
+(ver lista mínima más abajo).
+
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BedrockFullAccess",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:*"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+
+
+===========================================================================
+3. POLÍTICA MÍNIMA  (alternativa más restrictiva)
+===========================================================================
+
+Si prefieres el principio de mínimo privilegio, usa solo las acciones que
+Mattin AI necesita actualmente:
+
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BedrockInvokeAndList",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream",
+        "bedrock:Converse",
+        "bedrock:ConverseStream",
+        "bedrock:ListFoundationModels",
+        "bedrock:GetFoundationModel"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+
+
+===========================================================================
+4. VARIABLES DE ENTORNO BACKEND
+===========================================================================
+
+Añade en backend/.env (o en el secreto de producción):
+
+  COGNITO_IDENTITY_POOL_ID=eu-west-1:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+  COGNITO_IDENTITY_POOL_REGION=eu-west-1   # opcional, por defecto usa COGNITO_REGION
+
+
+===========================================================================
+5. CONFIG FRONTEND (frontend/.env)
+===========================================================================
+
+La Identity Pool se configura en el fichero de entorno del frontend,
+junto al resto de variables de Cognito:
+
+  VITE_COGNITO_REGION=eu-west-1
+  VITE_COGNITO_USER_POOL_ID=eu-west-1_XXXXXXXXX
+  VITE_COGNITO_CLIENT_ID=XXXXXXXXXXXXXXXXXXXXXXXXXX
+  VITE_COGNITO_DOMAIN=myapp.auth.eu-west-1.amazoncognito.com
+  VITE_COGNITO_REDIRECT_URI=https://myapp.example.com/auth/success
+  VITE_COGNITO_SIGN_OUT_URI=https://myapp.example.com
+  VITE_COGNITO_IDENTITY_POOL_ID=eu-west-1:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+En Docker el .env se carga como build arg o como archivo de entorno del servicio frontend.
+En producción, establece la variable de entorno VITE_COGNITO_IDENTITY_POOL_ID en el pipeline
+de CI/CD o en el secreto correspondiente.

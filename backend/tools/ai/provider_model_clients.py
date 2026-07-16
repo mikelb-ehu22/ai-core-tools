@@ -562,6 +562,7 @@ def list_bedrock_models(req: ListProviderModelsRequest) -> List[ProviderModelInf
     secret_access_key = req.api_key or ""
     access_key_id = (req.aws_access_key_id or "").strip()
     region = (req.aws_region or "").strip()
+    session_token = (req.aws_session_token or "").strip() or None
 
     if not access_key_id or not secret_access_key or not region:
         raise ProviderListingError(
@@ -584,14 +585,17 @@ def list_bedrock_models(req: ListProviderModelsRequest) -> List[ProviderModelInf
         retries={"max_attempts": 1},
     )
 
+    client_kwargs: dict = {
+        "region_name": region,
+        "aws_access_key_id": access_key_id,
+        "aws_secret_access_key": secret_access_key,
+        "config": boto_config,
+    }
+    if session_token:
+        client_kwargs["aws_session_token"] = session_token
+
     try:
-        client = boto3.client(
-            "bedrock",
-            region_name=region,
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret_access_key,
-            config=boto_config,
-        )
+        client = boto3.client("bedrock", **client_kwargs)
         listing = client.list_foundation_models()
     except Exception as exc:  # noqa: BLE001
         from botocore.exceptions import (

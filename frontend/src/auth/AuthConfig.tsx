@@ -22,6 +22,7 @@ export interface AuthProps {
     redirectSignIn?: string;
     redirectSignOut?: string;
     scope?: string;
+    identityPoolId?: string;
   };
 }
 
@@ -49,6 +50,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
       redirectSignIn: config.cognito.redirectSignIn ?? `${globalThis.location.origin}/auth/success`,
       redirectSignOut: config.cognito.redirectSignOut ?? globalThis.location.origin,
       scope: config.cognito.scope || 'openid profile email',
+      identityPoolId: config.cognito.identityPoolId,
     };
     return (
       <CognitoProvider config={cognitoConfig}>

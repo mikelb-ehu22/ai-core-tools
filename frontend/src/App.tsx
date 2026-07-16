@@ -75,6 +75,7 @@ const demoConfig: LibraryConfig = {
       redirectSignIn: getConfig('VITE_COGNITO_REDIRECT_URI', `${globalThis.location?.origin ?? 'http://localhost:5173'}/auth/success`),
       redirectSignOut: getConfig('VITE_COGNITO_SIGN_OUT_URI', globalThis.location?.origin ?? 'http://localhost:5173'),
       scope: getConfig('VITE_COGNITO_SCOPE', 'openid profile email'),
+      identityPoolId: getConfig('VITE_COGNITO_IDENTITY_POOL_ID') || undefined,
     } : undefined,
   },
   

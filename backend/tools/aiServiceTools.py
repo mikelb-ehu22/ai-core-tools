@@ -46,13 +46,14 @@ def get_output_parser(agent):
 # Legacy functions removed - now using create_agent from agentTools.py
 # This provides full tool support, MCP integration, and LangSmith tracing
 
-def create_llm_from_service(ai_service, temperature=0, is_vision=False):
+def create_llm_from_service(ai_service, temperature=0, is_vision=False, identity_pool_creds=None):
     """
     Create an LLM instance from an AIService model
     Args:
         ai_service: AIService model instance
         temperature: float
         is_vision: boolean
+        identity_pool_creds: optional dict with Identity Pool temporary AWS credentials
     """
     provider_builders = {
         ProviderEnum.OpenAI.value: lambda: _build_openai_llm(ai_service, temperature),
@@ -63,7 +64,7 @@ def create_llm_from_service(ai_service, temperature=0, is_vision=False):
         ProviderEnum.Google.value: lambda: _build_google_llm(ai_service, temperature),
         ProviderEnum.GoogleCloud.value: lambda: _build_google_cloud_llm(ai_service, temperature),
         ProviderEnum.OpenRouter.value: lambda: _build_openrouter_llm(ai_service, temperature),
-        ProviderEnum.Bedrock.value: lambda: _build_bedrock_llm(ai_service, temperature),
+        ProviderEnum.Bedrock.value: lambda: _build_bedrock_llm(ai_service, temperature, identity_pool_creds),
     }
 
     # Handle case where provider might be an Enum object instead of string
@@ -77,12 +78,13 @@ def create_llm_from_service(ai_service, temperature=0, is_vision=False):
 
     return builder()
 
-def get_llm(agent, is_vision=False):
+def get_llm(agent, is_vision=False, identity_pool_creds=None):
     """
     Función base para obtener cualquier modelo LLM
     Args:
         agent: Agent object with model configuration
         is_vision: Boolean que indica si es un modelo de visión
+        identity_pool_creds: optional dict with Identity Pool temporary AWS credentials
     """
     if is_vision:
         ai_service = agent.vision_service_rel
@@ -96,7 +98,7 @@ def get_llm(agent, is_vision=False):
     from models.agent import DEFAULT_AGENT_TEMPERATURE
     temperature = getattr(agent, 'temperature', DEFAULT_AGENT_TEMPERATURE)
 
-    return create_llm_from_service(ai_service, temperature, is_vision)
+    return create_llm_from_service(ai_service, temperature, is_vision, identity_pool_creds)
 
 class MistralWrapper:
     def __init__(self, client, model_name):
@@ -225,12 +227,27 @@ def _build_azure_llm(ai_service, temperature):
     )
 
 
-def _build_bedrock_llm(ai_service, temperature):
+def _build_bedrock_llm(ai_service, temperature, identity_pool_creds=None):
     from langchain_aws import ChatBedrockConverse
 
-    from tools.aws_bedrock_utils import resolve_bedrock_credentials
+    from tools.aws_bedrock_utils import (
+        parse_extra_config,
+        resolve_bedrock_credentials,
+        resolve_bedrock_credentials_from_identity_pool,
+    )
 
-    creds = resolve_bedrock_credentials(ai_service)
+    if identity_pool_creds:
+        # Use temporary credentials from Cognito Identity Pool instead of
+        # the static key pair stored on the AIService record.  The region
+        # still comes from extra_config so the operator can control it.
+        cfg = parse_extra_config(getattr(ai_service, "extra_config", None))
+        fallback_region = (cfg.get("aws_region") or "").strip() or None
+        creds = resolve_bedrock_credentials_from_identity_pool(
+            identity_pool_creds, fallback_region=fallback_region
+        )
+    else:
+        creds = resolve_bedrock_credentials(ai_service)
+
     bedrock_kwargs = {
         "model": ai_service.description,
         "temperature": temperature,

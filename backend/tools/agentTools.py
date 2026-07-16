@@ -121,7 +121,7 @@ async def create_agent(agent: Agent, search_params=None, session_id=None, user_c
         session_id: Optional session ID for memory-enabled agents (used to cache checkpointer)
         user_context: Optional user context containing authentication tokens for MCP
     """
-    llm = get_llm(agent)
+    llm = get_llm(agent, identity_pool_creds=user_context.get("aws_identity_pool_creds") if user_context else None)
     if llm is None:
         raise ValueError("No LLM found for agent")
 

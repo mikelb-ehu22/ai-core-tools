@@ -91,6 +91,19 @@ async def lifespan(app: FastAPI):
             # Override the default provider dependency
             app.dependency_overrides[get_default_provider] = get_provider
             logger.info(f"✅ {oidc_provider} provider initialized successfully")
+
+            # Initialize Cognito Identity Pool service if configured
+            if oidc_provider == "COGNITO" and AuthConfig.COGNITO_IDENTITY_POOL_ID:
+                try:
+                    from utils.cognito_identity_service import CognitoIdentityService
+                    app.state.cognito_identity_service = CognitoIdentityService(
+                        identity_pool_id=AuthConfig.COGNITO_IDENTITY_POOL_ID,
+                        region=AuthConfig.COGNITO_IDENTITY_POOL_REGION or AuthConfig.COGNITO_REGION,
+                        user_pool_id=AuthConfig.COGNITO_USER_POOL_ID,
+                    )
+                    logger.info("✅ Cognito Identity Pool service initialized")
+                except Exception as _idp_exc:
+                    logger.warning("⚠️  Cognito Identity Pool service failed to init: %s", _idp_exc)
         else:
             logger.warning(
                 f"⚠️  Running in {AuthConfig.LOGIN_MODE} mode - "

@@ -63,6 +63,7 @@ function ModelSelectionStep({
         api_version: credentials.api_version || undefined,
         aws_access_key_id: credentials.aws_access_key_id?.trim() || undefined,
         aws_region: credentials.aws_region?.trim() || undefined,
+        aws_session_token: credentials.aws_session_token?.trim() || undefined,
       }
     : null;
 

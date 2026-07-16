@@ -13,6 +13,7 @@ export const useAuth = () => {
     return {
       user: null,
       isAuthenticated: cognitoContext.isAuthenticated,
+      awsCredentials: cognitoContext.awsCredentials,
       login: cognitoContext.login,
       logout: cognitoContext.logout,
       loading: cognitoContext.loading,
@@ -24,6 +25,7 @@ export const useAuth = () => {
     return {
       user: oidcContext.user,
       isAuthenticated: oidcContext.isAuthenticated,
+      awsCredentials: null,
       login: oidcContext.login,
       logout: oidcContext.logout,
       loading: oidcContext.loading
@@ -33,6 +35,7 @@ export const useAuth = () => {
   return {
     user: userContext.user,
     isAuthenticated: !!userContext.user,
+    awsCredentials: null,
     login: async () => { /* redirect to login */ },
     logout: userContext.logout,
     loading: userContext.loading

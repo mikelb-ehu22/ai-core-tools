@@ -43,6 +43,8 @@ export interface ListProviderModelsRequest {
   // these non-secret fields carry the access key id and region.
   aws_access_key_id?: string;
   aws_region?: string;
+  // STS session token — present when listing with Cognito Identity Pool creds.
+  aws_session_token?: string;
   // server overrides this — sending it is a no-op but keeps the type honest
   purpose?: ListPurpose;
 }
@@ -71,6 +73,9 @@ export interface ServiceFormData {
   // via `api_key`; these carry the access key id and region.
   aws_access_key_id?: string;
   aws_region?: string;
+  // STS session token — transient, used for test-connection with Identity Pool
+  // creds. Never stored in the database.
+  aws_session_token?: string;
 }
 
 /** Existing service shape returned by getAIService / getEmbeddingService. */

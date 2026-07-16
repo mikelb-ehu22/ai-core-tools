@@ -2,6 +2,13 @@ import { configService } from '../core/ConfigService';
 import type { User } from 'oidc-client-ts';
 import { getCsrfToken } from './cookies';
 
+export interface AwsCredentials {
+  accessKeyId: string;
+  secretAccessKey: string;
+  sessionToken: string;
+  expiration?: Date;
+}
+
 class AuthService {
   private get baseURL(): string {
     return configService.getApiBaseUrl();
@@ -27,6 +34,7 @@ class AuthService {
 
   // In-memory OIDC ID token; api.ts reads it synchronously for the bearer header.
   private oidcAccessToken: string | null = null;
+  private awsCredentials: AwsCredentials | null = null;
 
   /** Stores the ID token (not the access token) — Azure AD access tokens fail
    *  backend audience validation (aud = api://<client_id> vs. aud = client_id). */
@@ -47,9 +55,22 @@ class AuthService {
     this.oidcAccessToken = null;
   }
 
+  setAWSCredentials(credentials: AwsCredentials | null) {
+    this.awsCredentials = credentials;
+  }
+
+  getAWSCredentials(): AwsCredentials | null {
+    return this.awsCredentials;
+  }
+
+  clearAWSCredentials() {
+    this.awsCredentials = null;
+  }
+
   // Alias kept for callers being migrated off clearAuth().
   clearAuth() {
     this.clearOIDCToken();
+    this.clearAWSCredentials();
   }
 
   /** @deprecated Prefer UserContext.user — unreliable for LOCAL cookie sessions. */

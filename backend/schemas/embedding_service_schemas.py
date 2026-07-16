@@ -49,8 +49,11 @@ class CreateUpdateEmbeddingServiceSchema(BaseModel):
     # via ``api_key``; the access key id and region travel here.
     aws_access_key_id: Optional[str] = None
     aws_region: Optional[str] = None
+    # STS session token — transient, only used for test-connection with
+    # Cognito Identity Pool temporary credentials.  Never persisted to DB.
+    aws_session_token: Optional[str] = None
 
-    @field_validator("api_key", "base_url", "api_version", "aws_access_key_id", "aws_region", mode="before")
+    @field_validator("api_key", "base_url", "api_version", "aws_access_key_id", "aws_region", "aws_session_token", mode="before")
     @classmethod
     def _strip_credentials(cls, v):
         # Trim whitespace/newlines that often sneak in when pasting from

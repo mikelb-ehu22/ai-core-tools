@@ -77,8 +77,12 @@ class ListProviderModelsRequest(BaseModel):
     # non-secret and carried here.
     aws_access_key_id: Optional[str] = None
     aws_region: Optional[str] = None
+    # STS session token — present when credentials come from a Cognito
+    # Identity Pool (temporary credentials).  When set the backend passes it
+    # to boto3 so the listing works without a static secret access key.
+    aws_session_token: Optional[str] = None
 
-    @field_validator("api_key", "base_url", "aws_access_key_id", "aws_region", mode="before")
+    @field_validator("api_key", "base_url", "aws_access_key_id", "aws_region", "aws_session_token", mode="before")
     @classmethod
     def _strip_credentials(cls, v):
         return v.strip() if isinstance(v, str) else v

@@ -3,6 +3,7 @@ import { FormField } from '../../../ui/FormField';
 import Alert from '../../../ui/Alert';
 import { getProviderDescriptor } from '../providers';
 import type { ServiceWizardMode } from '../../../../types/services';
+import { useAwsCredentials } from '../../../../auth/useAwsCredentials';
 
 /** Provider-specific label for the secret field. */
 const API_KEY_LABELS: Record<string, string> = {
@@ -22,6 +23,8 @@ export interface CredentialsState {
   aws_access_key_id?: string;
   /** AWS Bedrock: region, e.g. us-east-1. */
   aws_region?: string;
+  /** AWS Bedrock: STS session token from Cognito Identity Pool. */
+  aws_session_token?: string;
 }
 
 interface CredentialsStepProps {
@@ -29,6 +32,9 @@ interface CredentialsStepProps {
   readonly mode: ServiceWizardMode;
   readonly value: CredentialsState;
   readonly onChange: (next: CredentialsState) => void;
+  /** True when a Cognito Identity Pool is configured — hides the static
+   *  AWS key fields and shows an auto-fill notice instead. */
+  readonly hasIdentityPool?: boolean;
 }
 
 function CredentialsStep({
@@ -36,8 +42,13 @@ function CredentialsStep({
   mode,
   value,
   onChange,
+  hasIdentityPool = false,
 }: Readonly<CredentialsStepProps>) {
   const descriptor = getProviderDescriptor(provider);
+  // Identity Pool credentials are refreshed automatically — keep credentials
+  // state in sync so the model listing step always has fresh values.
+  const awsCredentials = useAwsCredentials();
+  const bedrockViaIdentityPool = hasIdentityPool && provider === 'Bedrock' && !!awsCredentials;
 
   if (!descriptor) {
     return (
@@ -74,14 +85,22 @@ function CredentialsStep({
         </p>
       </div>
 
-      {mode === 'edit-model' && (
+      {bedrockViaIdentityPool && (
+        <Alert
+          type="success"
+          title="Identity Pool credentials detected"
+          message="Your AWS credentials are provided automatically via Cognito Identity Pool. Just select the region below."
+        />
+      )}
+
+      {mode === 'edit-model' && !bedrockViaIdentityPool && (
         <Alert
           type="info"
           message="Re-enter the API key — the masked value cannot be used to list models."
         />
       )}
 
-      {descriptor.apiKey !== 'none' && (
+      {descriptor.apiKey !== 'none' && !bedrockViaIdentityPool && (
         <div>
           <FormField
             label={apiKeyLabel}
@@ -134,7 +153,7 @@ function CredentialsStep({
         />
       )}
 
-      {manualFields.includes('aws_access_key_id') && (
+      {manualFields.includes('aws_access_key_id') && !bedrockViaIdentityPool && (
         <FormField
           label="AWS Access Key ID"
           id="aws_access_key_id"
