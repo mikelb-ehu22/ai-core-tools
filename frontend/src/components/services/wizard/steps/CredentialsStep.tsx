@@ -32,9 +32,12 @@ interface CredentialsStepProps {
   readonly mode: ServiceWizardMode;
   readonly value: CredentialsState;
   readonly onChange: (next: CredentialsState) => void;
-  /** True when a Cognito Identity Pool is configured — hides the static
-   *  AWS key fields and shows an auto-fill notice instead. */
+  /** True when a Cognito Identity Pool is configured. */
   readonly hasIdentityPool?: boolean;
+  /** True when the user has opted to enter custom IAM credentials
+   *  instead of using the Identity Pool auto-fill. */
+  readonly useCustomCredentials?: boolean;
+  readonly onUseCustomChange?: (value: boolean) => void;
 }
 
 function CredentialsStep({
@@ -43,6 +46,8 @@ function CredentialsStep({
   value,
   onChange,
   hasIdentityPool = false,
+  useCustomCredentials = false,
+  onUseCustomChange,
 }: Readonly<CredentialsStepProps>) {
   const descriptor = getProviderDescriptor(provider);
   // Identity Pool credentials are refreshed automatically — keep credentials
@@ -85,12 +90,36 @@ function CredentialsStep({
         </p>
       </div>
 
-      {bedrockViaIdentityPool && (
+      {bedrockViaIdentityPool && !useCustomCredentials && (
         <Alert
-          type="success"
-          title="Identity Pool credentials detected"
-          message="Your AWS credentials are provided automatically via Cognito Identity Pool. Just select the region below."
+          type="info"
+          title="Cognito Identity Pool active"
+          message="Authenticated users will receive temporary AWS credentials automatically. The fields below are optional — fill them only if you also need external access (e.g. via a Mattin API key from another application)."
         />
+      )}
+
+      {bedrockViaIdentityPool && (
+        <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+          <div>
+            <p className="text-sm font-medium text-gray-800">Custom IAM credentials</p>
+            <p className="text-xs text-gray-500 mt-0.5">Override Identity Pool with a static IAM user</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={useCustomCredentials}
+            onClick={() => onUseCustomChange?.(!useCustomCredentials)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
+              useCustomCredentials ? 'bg-blue-600' : 'bg-gray-300'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                useCustomCredentials ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       )}
 
       {mode === 'edit-model' && !bedrockViaIdentityPool && (
@@ -100,7 +129,7 @@ function CredentialsStep({
         />
       )}
 
-      {descriptor.apiKey !== 'none' && !bedrockViaIdentityPool && (
+      {descriptor.apiKey !== 'none' && (!bedrockViaIdentityPool || useCustomCredentials) && (
         <div>
           <FormField
             label={apiKeyLabel}
@@ -108,9 +137,9 @@ function CredentialsStep({
             type="password"
             value={value.api_key}
             onChange={(e) => update({ api_key: e.target.value })}
-            placeholder={descriptor.apiKeyPlaceholder}
+            placeholder={useCustomCredentials ? undefined : descriptor.apiKeyPlaceholder}
             helpText={descriptor.apiKeyHelp}
-            required={descriptor.apiKey === 'required'}
+            required={descriptor.apiKey === 'required' && (!bedrockViaIdentityPool || useCustomCredentials)}
           />
           {descriptor.apiKeyDocUrl && (
             <a
@@ -153,15 +182,14 @@ function CredentialsStep({
         />
       )}
 
-      {manualFields.includes('aws_access_key_id') && !bedrockViaIdentityPool && (
+      {manualFields.includes('aws_access_key_id') && (!bedrockViaIdentityPool || useCustomCredentials) && (
         <FormField
           label="AWS Access Key ID"
           id="aws_access_key_id"
           type="text"
           value={value.aws_access_key_id ?? ''}
           onChange={(e) => update({ aws_access_key_id: e.target.value })}
-          placeholder="AKIA..."
-          required
+          required={!bedrockViaIdentityPool || useCustomCredentials}
         />
       )}
 

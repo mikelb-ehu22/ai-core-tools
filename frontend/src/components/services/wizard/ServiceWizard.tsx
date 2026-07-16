@@ -69,6 +69,7 @@ function ServiceWizard({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
+  const [useCustomBedrockCredentials, setUseCustomBedrockCredentials] = useState(false);
 
   // Reset every time the wizard re-opens.
   useEffect(() => {
@@ -98,6 +99,7 @@ function ServiceWizard({
       setCurrentStep(0);
       setStepStatuses({});
     }
+    setUseCustomBedrockCredentials(false);
     setSubmitError(null);
     setSubmitting(false);
     setTesting(false);
@@ -107,17 +109,35 @@ function ServiceWizard({
   const descriptor = getProviderDescriptor(provider);
   const bedrockViaIdentityPool = provider === 'Bedrock' && !!awsCredentials;
 
-  // Auto-fill Identity Pool credentials into the credentials state whenever
-  // the user selects Bedrock while an Identity Pool is active.
+  // When an Identity Pool is active and the user selects Bedrock, keep the
+  // session token refreshed (it is transient — never saved to DB) and
+  // pre-fill the static key fields ONLY when they are still empty.  This
+  // allows the user to override them with long-lived IAM User credentials
+  // for external / API-key access without the effect clobbering the input.
   useEffect(() => {
-    if (!bedrockViaIdentityPool || !awsCredentials) return;
+    if (!bedrockViaIdentityPool || !awsCredentials || useCustomBedrockCredentials) return;
     setCredentials((prev) => ({
       ...prev,
-      api_key: awsCredentials.secretAccessKey,
-      aws_access_key_id: awsCredentials.accessKeyId,
+      // Preserve manually entered IAM User credentials
+      api_key: prev.api_key || awsCredentials.secretAccessKey,
+      aws_access_key_id: prev.aws_access_key_id || awsCredentials.accessKeyId,
+      // Session token is always refreshed (transient, not persisted)
       aws_session_token: awsCredentials.sessionToken,
     }));
-  }, [bedrockViaIdentityPool, awsCredentials]);
+  }, [bedrockViaIdentityPool, awsCredentials, useCustomBedrockCredentials]);
+
+  const handleUseCustomBedrockChange = (custom: boolean) => {
+    setUseCustomBedrockCredentials(custom);
+    if (custom) {
+      // Clear STS-provided values so the user starts with empty fields
+      setCredentials((prev) => ({
+        ...prev,
+        api_key: '',
+        aws_access_key_id: '',
+        aws_session_token: undefined,
+      }));
+    }
+  };
 
   const autoName = useMemo(() => {
     if (!provider) return '';
@@ -134,7 +154,11 @@ function ServiceWizard({
       case 'provider':
         return !provider;
       case 'credentials':
-        return isCredentialsStepDisabled(descriptor, credentials, bedrockViaIdentityPool);
+        return isCredentialsStepDisabled(
+          descriptor,
+          credentials,
+          bedrockViaIdentityPool && !useCustomBedrockCredentials,
+        );
       case 'model':
         if (!descriptor?.supportsModelListing) return !manualModelName.trim();
         return !selectedModel;
@@ -269,6 +293,8 @@ function ServiceWizard({
                 value={credentials}
                 onChange={setCredentials}
                 hasIdentityPool={bedrockViaIdentityPool}
+                useCustomCredentials={useCustomBedrockCredentials}
+                onUseCustomChange={handleUseCustomBedrockChange}
               />
             )}
             {STEPS[currentStep].id === 'model' && (
