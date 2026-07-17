@@ -299,6 +299,16 @@ class ApiService {
     });
   }
 
+  async deployAgentCoreRuntime(appId: number, agentId: number) {
+    return this.request(`/internal/apps/${appId}/agents/${agentId}/deploy`, {
+      method: 'POST',
+    });
+  }
+
+  async getAgentCoreDeployStatus(appId: number, agentId: number) {
+    return this.request(`/internal/apps/${appId}/agents/${agentId}/deploy`);
+  }
+
   async getAgentMCPUsage(appId: number, agentId: number) {
     return this.request(`/internal/apps/${appId}/agents/${agentId}/mcp-usage`);
   }

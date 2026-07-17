@@ -165,6 +165,17 @@ class AgentDetailSchema(BaseModel):
     rag_score_threshold: Optional[float] = None
     rag_max_retrieval_calls: Optional[int] = None
     rag_fixed_filters: Optional[List[dict]] = None
+    # AgentCore Runtime
+    runtime_backend: str = 'local'
+    agentcore_runtime_id: Optional[str] = None
+    agentcore_role_arn: Optional[str] = None
+    agentcore_container_uri: Optional[str] = None
+    agentcore_s3_code_uri: Optional[str] = None
+    agentcore_s3_runtime: Optional[str] = None
+    agentcore_s3_entry_point: Optional[str] = None
+    deployment_status: str = 'not_deployed'
+    deployment_error: Optional[str] = None
+    deployment_updated_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -194,6 +205,13 @@ class CreateUpdateAgentSchema(RagConfigFieldsMixin):
     vision_service_id: Optional[int] = None
     vision_system_prompt: Optional[str] = None
     text_system_prompt: Optional[str] = None
+    # AgentCore Runtime
+    runtime_backend: str = 'local'
+    agentcore_role_arn: Optional[str] = None
+    agentcore_container_uri: Optional[str] = None
+    agentcore_s3_code_uri: Optional[str] = None
+    agentcore_s3_runtime: Optional[str] = None
+    agentcore_s3_entry_point: Optional[str] = None
 
 
 class UpdatePromptSchema(BaseModel):

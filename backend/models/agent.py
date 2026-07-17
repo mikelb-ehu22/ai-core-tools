@@ -96,6 +96,20 @@ class Agent(Base):
     temperature = Column(Float, default=DEFAULT_AGENT_TEMPERATURE, nullable=False)
     is_frozen = Column(Boolean, default=False, nullable=False)
 
+    # AgentCore Runtime — 'local' keeps existing LangGraph path,
+    # 'agentcore' routes to Amazon Bedrock AgentCore Runtime.
+    runtime_backend = Column(String(32), nullable=False, default='local', server_default='local')
+    agentcore_runtime_id = Column(String(256), nullable=True)       # short ID (mattin_agent_13-xxx)
+    agentcore_runtime_arn = Column(String(512), nullable=True)      # full ARN for InvokeAgentRuntime       # returned by CreateAgentRuntime
+    agentcore_role_arn = Column(String(512), nullable=True)         # IAM execution role
+    agentcore_container_uri = Column(String(512), nullable=True)    # ECR image URI (containerConfiguration)
+    agentcore_s3_code_uri = Column(String(512), nullable=True)      # s3://bucket/key.zip (codeConfiguration)
+    agentcore_s3_runtime = Column(String(64), nullable=True)        # e.g. PYTHON_3_12
+    agentcore_s3_entry_point = Column(String(256), nullable=True)   # e.g. agent (module) or agent.handler
+    deployment_status = Column(String(32), nullable=False, default='not_deployed', server_default='not_deployed')
+    deployment_error = Column(Text, nullable=True)
+    deployment_updated_at = Column(DateTime, nullable=True)
+
     marketplace_visibility = Column(
         Enum(MarketplaceVisibility),
         nullable=False,

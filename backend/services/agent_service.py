@@ -143,6 +143,17 @@ class AgentService:
             rag_score_threshold=getattr(agent, 'rag_score_threshold', None) if isinstance(getattr(agent, 'rag_score_threshold', None), (float, int, type(None))) else None,
             rag_max_retrieval_calls=getattr(agent, 'rag_max_retrieval_calls', None) if isinstance(getattr(agent, 'rag_max_retrieval_calls', None), (int, type(None))) else None,
             rag_fixed_filters=getattr(agent, 'rag_fixed_filters', None) if isinstance(getattr(agent, 'rag_fixed_filters', None), (list, type(None))) else None,
+            # AgentCore Runtime
+            runtime_backend=getattr(agent, 'runtime_backend', 'local') or 'local',
+            agentcore_runtime_id=getattr(agent, 'agentcore_runtime_id', None),
+            agentcore_role_arn=getattr(agent, 'agentcore_role_arn', None),
+            agentcore_container_uri=getattr(agent, 'agentcore_container_uri', None),
+            agentcore_s3_code_uri=getattr(agent, 'agentcore_s3_code_uri', None),
+            agentcore_s3_runtime=getattr(agent, 'agentcore_s3_runtime', None),
+            agentcore_s3_entry_point=getattr(agent, 'agentcore_s3_entry_point', None),
+            deployment_status=getattr(agent, 'deployment_status', 'not_deployed') or 'not_deployed',
+            deployment_error=getattr(agent, 'deployment_error', None),
+            deployment_updated_at=getattr(agent, 'deployment_updated_at', None),
         )
 
     def _get_agent_for_detail(self, db: Session, agent_id: int):
@@ -341,6 +352,19 @@ class AgentService:
         if 'rag_fixed_filters' in data:
             agent.rag_fixed_filters = data['rag_fixed_filters']
 
+        # AgentCore Runtime
+        agent.runtime_backend = data.get('runtime_backend', 'local') or 'local'
+        if 'agentcore_role_arn' in data:
+            agent.agentcore_role_arn = data['agentcore_role_arn'] or None
+        if 'agentcore_container_uri' in data:
+            agent.agentcore_container_uri = data['agentcore_container_uri'] or None
+        if 'agentcore_s3_code_uri' in data:
+            agent.agentcore_s3_code_uri = data['agentcore_s3_code_uri'] or None
+        if 'agentcore_s3_runtime' in data:
+            agent.agentcore_s3_runtime = data['agentcore_s3_runtime'] or None
+        if 'agentcore_s3_entry_point' in data:
+            agent.agentcore_s3_entry_point = data['agentcore_s3_entry_point'] or None
+
     def update_agent_tools(self, db: Session, agent_id: int, tool_ids: list, form_data: dict = None):
         """Update agent tools associations"""
         # Get the agent
@@ -454,7 +478,11 @@ class AgentService:
         db.commit()
 
     def delete_agent(self, db: Session, agent_id: int) -> bool:
-        """Delete agent"""
+        """Delete agent, de-registering from AgentCore Runtime if applicable."""
+        agent = AgentRepository.get_agent_by_id_and_type(db, agent_id)
+        if agent and getattr(agent, 'runtime_backend', 'local') == 'agentcore':
+            from services.agentcore_service import AgentCoreService
+            AgentCoreService().delete_remote(agent)
         return AgentRepository.delete_by_id(db, agent_id)
 
     def _remove_tool_references(self, db: Session, tool_id: int):

@@ -396,6 +396,13 @@ async def create_or_update_agent(
         'rag_score_threshold': agent_data.rag_score_threshold,
         'rag_max_retrieval_calls': agent_data.rag_max_retrieval_calls,
         'rag_fixed_filters': agent_data.rag_fixed_filters,
+        # AgentCore Runtime
+        'runtime_backend': agent_data.runtime_backend,
+        'agentcore_role_arn': agent_data.agentcore_role_arn,
+        'agentcore_container_uri': agent_data.agentcore_container_uri,
+        'agentcore_s3_code_uri': agent_data.agentcore_s3_code_uri,
+        'agentcore_s3_runtime': agent_data.agentcore_s3_runtime,
+        'agentcore_s3_entry_point': agent_data.agentcore_s3_entry_point,
     }
 
     # Avoid logging full prompt bodies / filter values at INFO; log identity + shape only.
@@ -445,6 +452,59 @@ async def delete_agent(
         )
 
     return {"message": "Agent deleted successfully"}
+
+
+@agents_router.post("/{agent_id}/deploy",
+                    summary="Deploy or re-deploy agent to AgentCore Runtime",
+                    tags=["Agents"])
+async def deploy_agentcore_runtime(
+    app_id: int,
+    agent_id: int,
+    auth_context: Annotated[AuthContext, Depends(get_current_user_oauth)],
+    role: Annotated[AppRole, Depends(require_min_role("administrator"))],
+    db: Annotated[Session, Depends(get_db)],
+    agent_service: Annotated[AgentService, Depends(get_agent_service)],
+):
+    """
+    Create or update an Amazon Bedrock AgentCore Runtime for this agent.
+    Requires runtime_backend == 'agentcore' and both deployment fields set.
+    Requires ADMINISTRATOR role.
+    """
+    agent = _get_agent_or_404(db, agent_id, app_id)
+    if getattr(agent, 'runtime_backend', 'local') != 'agentcore':
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Agent runtime_backend must be 'agentcore' to use this endpoint.",
+        )
+    from services.agentcore_service import AgentCoreService
+    svc = AgentCoreService()
+    try:
+        return await svc.deploy(db, agent)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=f"AgentCore deployment failed: {exc}")
+
+
+@agents_router.get("/{agent_id}/deploy",
+                   summary="Get AgentCore Runtime deployment status",
+                   tags=["Agents"])
+async def get_agentcore_deploy_status(
+    app_id: int,
+    agent_id: int,
+    auth_context: Annotated[AuthContext, Depends(get_current_user_oauth)],
+    role: Annotated[AppRole, Depends(require_min_role("viewer"))],
+    db: Annotated[Session, Depends(get_db)],
+    agent_service: Annotated[AgentService, Depends(get_agent_service)],
+):
+    """
+    Return current deployment status for this agent's AgentCore Runtime.
+    Queries AWS for live status when agentcore_runtime_id is set.
+    """
+    agent = _get_agent_or_404(db, agent_id, app_id)
+    from services.agentcore_service import AgentCoreService
+    return AgentCoreService().get_status(agent)
 
 
 @agents_router.get("/{agent_id}/mcp-usage",

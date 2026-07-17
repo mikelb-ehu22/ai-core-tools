@@ -982,6 +982,21 @@ class AgentExecutionService:
         Returns:
             str for plain text responses, dict/Pydantic model for structured output (v1).
         """
+        # Route to Amazon Bedrock AgentCore Runtime when configured.
+        _rb = getattr(fresh_agent, 'runtime_backend', 'local')
+        _rid = getattr(fresh_agent, 'agentcore_runtime_id', None)
+        logger.info("agent_id=%s runtime_backend=%r agentcore_runtime_id=%r", fresh_agent.agent_id, _rb, _rid)
+        if _rb == 'agentcore':
+            from tools.agentcore_executor import invoke_agentcore_runtime
+            thread_id = (
+                f"thread_{fresh_agent.agent_id}_{session_id_for_cache}"
+                if session_id_for_cache
+                else f"thread_{fresh_agent.agent_id}"
+            )
+            return await invoke_agentcore_runtime(
+                fresh_agent, message, session_id=thread_id, user_context=user_context
+            )
+
         from tools.agentTools import create_agent, prepare_agent_config, build_human_message
         from tools.langsmith_config import (
             apply_tracing_to_config,

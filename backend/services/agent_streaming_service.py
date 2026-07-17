@@ -119,6 +119,27 @@ class AgentStreamingService:
             # ----------------------------------------------------------------
             # 3. Build agent chain
             # ----------------------------------------------------------------
+
+            # Route to AgentCore Runtime (non-streaming — emit as a single token)
+            if getattr(ctx.fresh_agent, 'runtime_backend', 'local') == 'agentcore':
+                from tools.agentcore_executor import invoke_agentcore_runtime
+                thread_id = (
+                    f"thread_{ctx.fresh_agent.agent_id}_{ctx.session_id_for_cache}"
+                    if ctx.session_id_for_cache
+                    else f"thread_{ctx.fresh_agent.agent_id}"
+                )
+                agentcore_response = await invoke_agentcore_runtime(
+                    ctx.fresh_agent, ctx.enhanced_message,
+                    session_id=thread_id, user_context=ctx.user_context,
+                )
+                yield format_sse_event("token", {"content": agentcore_response})
+                yield format_sse_event("done", {
+                    "conversation_id": ctx.effective_conv_id,
+                    "output": agentcore_response,
+                    "files_processed": 0,
+                })
+                return
+
             agent_chain, mcp_client = await create_agent(
                 ctx.fresh_agent,
                 ctx.search_params,

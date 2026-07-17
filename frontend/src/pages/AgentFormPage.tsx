@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Settings, FileText, MessageSquare, Lightbulb, Brain, Info, BarChart2, Zap, Search, Image, Terminal, FolderSearch, Wrench, Plug, Target, Store } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Settings, FileText, MessageSquare, Lightbulb, Brain, Info, BarChart2, Zap, Search, Image, Terminal, FolderSearch, Wrench, Plug, Target, Store, Cloud, CheckCircle, XCircle, RefreshCw } from 'lucide-react';
 import { apiService } from '../services/api';
 import { useApiMutation } from '../hooks/useApiMutation';
 import { MESSAGES, errorMessage } from '../constants/messages';
@@ -50,6 +50,17 @@ interface Agent {
   rag_score_threshold?: number | null;
   rag_max_retrieval_calls?: number | null;
   rag_fixed_filters?: RagFixedFilter[];
+  // AgentCore Runtime
+  runtime_backend?: string;
+  agentcore_runtime_id?: string;
+  agentcore_role_arn?: string;
+  agentcore_container_uri?: string;
+  agentcore_s3_code_uri?: string;
+  agentcore_s3_runtime?: string;
+  agentcore_s3_entry_point?: string;
+  deployment_status?: string;
+  deployment_error?: string;
+  deployment_updated_at?: string;
   ai_services: Array<{ service_id: number; name: string }>;
   silos: Array<{ silo_id: number; name: string }>;
   output_parsers: Array<{ parser_id: number; name: string }>;
@@ -88,6 +99,13 @@ interface AgentFormData {
   rag_score_threshold: number | null;
   rag_max_retrieval_calls: number | null;
   rag_fixed_filters: RagFixedFilter[];
+  // AgentCore Runtime
+  runtime_backend: string;
+  agentcore_role_arn: string;
+  agentcore_container_uri: string;
+  agentcore_s3_code_uri: string;
+  agentcore_s3_runtime: string;
+  agentcore_s3_entry_point: string;
 }
 
 // Output Parser Field Component
@@ -218,7 +236,13 @@ function AgentFormPage() {
     rag_search_type: 'similarity',
     rag_score_threshold: null,
     rag_max_retrieval_calls: 4,
-    rag_fixed_filters: []
+    rag_fixed_filters: [],
+    runtime_backend: 'local',
+    agentcore_role_arn: '',
+    agentcore_container_uri: '',
+    agentcore_s3_code_uri: '',
+    agentcore_s3_runtime: 'PYTHON_3_12',
+    agentcore_s3_entry_point: 'agent.py',
   });
   const [showOutputParser, setShowOutputParser] = useState(false);
   const [siloMetadataFields, setSiloMetadataFields] = useState<SearchFilterMetadataField[]>([]);
@@ -227,6 +251,12 @@ function AgentFormPage() {
   // Marketplace state
   const [showMarketplace, setShowMarketplace] = useState(false);
   const [marketplaceVisibility, setMarketplaceVisibility] = useState<MarketplaceVisibility>('unpublished');
+
+  // AgentCore Runtime deploy state
+  const [deployStatus, setDeployStatus] = useState<Record<string, any> | null>(null);
+  const [deploying, setDeploying] = useState(false);
+  const [deployError, setDeployError] = useState<string | null>(null);
+  const [artifactType, setArtifactType] = useState<'ecr' | 's3'>('ecr');
   const [marketplaceProfile, setMarketplaceProfile] = useState<MarketplaceProfileUpdate>({
     display_name: null,
     short_description: null,
@@ -315,8 +345,15 @@ function AgentFormPage() {
         rag_fixed_filters: (response.rag_fixed_filters ?? []).map((f: RagFixedFilter) => ({
           ...f,
           _key: Math.random().toString(36).slice(2),
-        }))
+        })),
+        runtime_backend: response.runtime_backend ?? 'local',
+        agentcore_role_arn: response.agentcore_role_arn ?? '',
+        agentcore_container_uri: response.agentcore_container_uri ?? '',
+        agentcore_s3_code_uri: response.agentcore_s3_code_uri ?? '',
+        agentcore_s3_runtime: response.agentcore_s3_runtime ?? 'PYTHON_3_12',
+        agentcore_s3_entry_point: response.agentcore_s3_entry_point ?? 'agent.py',
       });
+      if (response.agentcore_s3_code_uri) setArtifactType('s3');
 
       // Set output parser toggle based on whether agent has an output parser
       setShowOutputParser(!!response.output_parser_id);
@@ -507,6 +544,13 @@ function AgentFormPage() {
       rag_score_threshold: usesThreshold ? formData.rag_score_threshold : null,
       rag_max_retrieval_calls: formData.rag_max_retrieval_calls,
       rag_fixed_filters: hasSilo ? cleanedFilters : [],
+      // AgentCore Runtime
+      runtime_backend: formData.runtime_backend,
+      agentcore_role_arn: formData.agentcore_role_arn || undefined,
+      agentcore_container_uri: formData.agentcore_container_uri || undefined,
+      agentcore_s3_code_uri: formData.agentcore_s3_code_uri || undefined,
+      agentcore_s3_runtime: formData.agentcore_s3_runtime || undefined,
+      agentcore_s3_entry_point: formData.agentcore_s3_entry_point || undefined,
       app_id: Number.parseInt(appId),
     };
 
@@ -553,6 +597,7 @@ function AgentFormPage() {
     { id: 'prompts', label: 'Prompts' },
     { id: 'configuration', label: 'Configuration' },
     { id: 'advanced', label: 'Advanced' },
+    { id: 'runtime', label: 'Runtime' },
     { id: 'marketplace', label: 'Marketplace' }
   ];
 
@@ -1421,7 +1466,322 @@ function AgentFormPage() {
             </div>
           )}
 
-          {/* TAB 5: MARKETPLACE */}
+          {/* TAB 5: RUNTIME */}
+          {activeTab === 'runtime' && (
+            <div className="space-y-6">
+
+              {/* Runtime selector */}
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
+                <div className="flex items-center mb-6">
+                  <div className="w-10 h-10 bg-violet-100 rounded-xl flex items-center justify-center mr-4">
+                    <Cloud className="w-5 h-5 text-violet-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-xl font-semibold text-gray-900">Execution Runtime</h3>
+                    <p className="text-sm text-gray-500 mt-1">
+                      Where and how this agent runs. Save after changing.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {[
+                    {
+                      value: 'local',
+                      label: 'Local (LangGraph)',
+                      description: 'Default. Full LangGraph execution with tools, memory, and RAG. No extra setup needed.',
+                    },
+                    {
+                      value: 'agentcore',
+                      label: 'Amazon Bedrock AgentCore Runtime',
+                      description: 'Routes chat to a deployed AgentCore Runtime container. Fill in the container and role fields below.',
+                    },
+                  ].map(({ value, label, description }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => handleInputChange('runtime_backend', value)}
+                      className={`p-5 rounded-xl border-2 text-left transition-all duration-200 ${
+                        formData.runtime_backend === value
+                          ? 'border-violet-500 bg-violet-50'
+                          : 'border-gray-200 bg-gray-50 hover:border-gray-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm font-semibold text-gray-900">{label}</span>
+                        <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
+                          formData.runtime_backend === value ? 'bg-violet-500' : 'bg-gray-300'
+                        }`} />
+                      </div>
+                      <p className="text-xs text-gray-500 leading-relaxed">{description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* AgentCore deployment config */}
+              {formData.runtime_backend === 'agentcore' && (
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
+                  <div className="flex items-center mb-6">
+                    <div className="w-10 h-10 bg-violet-100 rounded-xl flex items-center justify-center mr-4">
+                      <Settings className="w-5 h-5 text-violet-600" />
+                    </div>
+                    <div>
+                      <h3 className="text-xl font-semibold text-gray-900">Container Configuration</h3>
+                      <p className="text-sm text-gray-500 mt-1">
+                        Choose the artifact type. Save the agent after filling these in.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Artifact type selector */}
+                  <div className="grid grid-cols-2 gap-3 mb-6">
+                    {[
+                      { value: 'ecr', label: 'Container (ECR)', desc: 'Docker image in Amazon ECR. Full control over runtime.' },
+                      { value: 's3', label: 'Code (S3)', desc: 'Python code zip in S3. No Docker needed — ideal for testing.' },
+                    ].map(({ value, label, desc }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => {
+                          setArtifactType(value as 'ecr' | 's3');
+                          // Clear the URI of the other type so the backend doesn't pick it up
+                          if (value === 'ecr') handleInputChange('agentcore_s3_code_uri', '');
+                          else handleInputChange('agentcore_container_uri', '');
+                        }}
+                        className={`p-4 rounded-xl border-2 text-left transition-all ${
+                          artifactType === value
+                            ? 'border-violet-500 bg-violet-50'
+                            : 'border-gray-200 bg-gray-50 hover:border-gray-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-sm font-semibold text-gray-900">{label}</span>
+                          <div className={`w-3 h-3 rounded-full ${artifactType === value ? 'bg-violet-500' : 'bg-gray-300'}`} />
+                        </div>
+                        <p className="text-xs text-gray-500">{desc}</p>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-5">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        IAM Execution Role ARN
+                        <span className="ml-2 text-xs font-normal text-gray-400">(optional — auto-created if left blank)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.agentcore_role_arn}
+                        onChange={(e) => handleInputChange('agentcore_role_arn', e.target.value)}
+                        placeholder="arn:aws:iam::123456789012:role/MyRole  — leave empty to auto-create"
+                        className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+                      />
+                      <p className="mt-1 text-xs text-gray-400">
+                        If blank, Mattin creates <code className="bg-gray-100 px-1 rounded">mattin-agentcore-agent-{agentId}</code> automatically.
+                        Requires <code className="bg-gray-100 px-1 rounded">iam:CreateRole</code> on the AIService key.
+                      </p>
+                    </div>
+
+                    {/* ECR field */}
+                    {artifactType === 'ecr' && (
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                          Container Image URI (ECR) <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.agentcore_container_uri}
+                          onChange={(e) => handleInputChange('agentcore_container_uri', e.target.value)}
+                          placeholder="162185499615.dkr.ecr.eu-west-1.amazonaws.com/my-agent:latest"
+                          className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+                        />
+                        <p className="mt-1 text-xs text-gray-400">
+                          ECR image that implements the AgentCore Runtime agent protocol (HTTP POST /invocations on port 8080).
+                        </p>
+                      </div>
+                    )}
+
+                    {/* S3 field */}
+                    {artifactType === 's3' && (
+                      <div className="space-y-4">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                            S3 Code URI <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={formData.agentcore_s3_code_uri}
+                            onChange={(e) => handleInputChange('agentcore_s3_code_uri', e.target.value)}
+                            placeholder="s3://my-bucket/agent-code.zip"
+                            className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+                          />
+                          <p className="mt-1 text-xs text-gray-400">
+                            S3 URI of a zip file containing the agent code. The auto-created role gets <code className="bg-gray-100 px-1 rounded">s3:GetObject</code> on this bucket.
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              Runtime
+                            </label>
+                            <select
+                              value={formData.agentcore_s3_runtime}
+                              onChange={(e) => handleInputChange('agentcore_s3_runtime', e.target.value)}
+                              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+                            >
+                              <option value="PYTHON_3_12">Python 3.12</option>
+                              <option value="PYTHON_3_11">Python 3.11</option>
+                              <option value="PYTHON_3_10">Python 3.10</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              Entry Point
+                            </label>
+                            <input
+                              type="text"
+                              value={formData.agentcore_s3_entry_point}
+                              onChange={(e) => handleInputChange('agentcore_s3_entry_point', e.target.value)}
+                              placeholder="agent.py"
+                              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+                            />
+                            <p className="mt-1 text-xs text-gray-400">
+                              Filename with <code className="bg-gray-100 px-1 rounded">.py</code> extension (e.g. <code className="bg-gray-100 px-1 rounded">agent.py</code>)
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Deploy panel — only for saved agentcore agents */}
+              {formData.runtime_backend === 'agentcore' && !isNewAgent && (
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
+                  <div className="flex items-center justify-between mb-6">
+                    <div className="flex items-center">
+                      <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center mr-4">
+                        <Cloud className="w-5 h-5 text-blue-600" />
+                      </div>
+                      <h3 className="text-xl font-semibold text-gray-900">Deployment</h3>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={deploying}
+                        onClick={async () => {
+                          setDeploying(true);
+                          setDeployError(null);
+                          try {
+                            const s = await apiService.deployAgentCoreRuntime(
+                              Number.parseInt(appId!), Number.parseInt(agentId!)
+                            );
+                            setDeployStatus(s);
+                          } catch (err) {
+                            setDeployError(err instanceof Error ? err.message : 'Deployment failed');
+                          } finally {
+                            setDeploying(false);
+                          }
+                        }}
+                        className="flex items-center px-5 py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-60 text-white text-sm font-medium rounded-xl transition-colors"
+                      >
+                        {deploying
+                          ? <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Deploying…</>
+                          : <><Cloud className="w-4 h-4 mr-2" />{deployStatus?.agentcore_runtime_id ? 'Re-deploy' : 'Deploy'}</>}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const s = await apiService.getAgentCoreDeployStatus(
+                              Number.parseInt(appId!), Number.parseInt(agentId!)
+                            );
+                            setDeployStatus(s);
+                          } catch (err) {
+                            setDeployError(err instanceof Error ? err.message : 'Failed to refresh');
+                          }
+                        }}
+                        className="flex items-center px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-xl transition-colors"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {deployError && (
+                    <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
+                      <XCircle className="w-4 h-4 text-red-600 mt-0.5 flex-shrink-0" />
+                      <p className="text-sm text-red-800">{deployError}</p>
+                    </div>
+                  )}
+
+                  {deployStatus ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        {[
+                          { label: 'Status', value: deployStatus.deployment_status?.replace('_', ' '),
+                            icon: deployStatus.deployment_status === 'deployed'
+                              ? <CheckCircle className="w-4 h-4 text-green-500" />
+                              : deployStatus.deployment_status === 'failed'
+                                ? <XCircle className="w-4 h-4 text-red-500" />
+                                : <RefreshCw className="w-4 h-4 text-blue-500" /> },
+                          { label: 'AWS Status', value: deployStatus.aws_status || '—', icon: null },
+                          { label: 'Runtime ID', value: deployStatus.agentcore_runtime_id || '—', icon: null, mono: true },
+                          { label: 'Last deployed', value: deployStatus.deployment_updated_at
+                              ? new Date(deployStatus.deployment_updated_at).toLocaleString() : '—', icon: null },
+                        ].map(({ label, value, icon, mono }) => (
+                          <div key={label} className="p-4 bg-gray-50 rounded-xl">
+                            <p className="text-xs text-gray-500 mb-1">{label}</p>
+                            <div className="flex items-center gap-1.5">
+                              {icon}
+                              <span className={`text-sm font-medium text-gray-900 truncate capitalize ${mono ? 'font-mono text-xs' : ''}`}>
+                                {value}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {deployStatus.agentcore_role_arn && (
+                        <div className="p-3 bg-gray-50 rounded-xl">
+                          <p className="text-xs text-gray-500 mb-1">
+                            IAM Role{deployStatus.agentcore_role_arn.includes('mattin-agentcore-agent-') ? ' (auto-created)' : ''}
+                          </p>
+                          <p className="text-xs text-gray-800 font-mono break-all">{deployStatus.agentcore_role_arn}</p>
+                        </div>
+                      )}
+                      {deployStatus.deployment_error && (
+                        <div className="p-3 bg-red-50 border border-red-200 rounded-xl">
+                          <p className="text-xs text-red-600 font-medium mb-1">AWS error</p>
+                          <p className="text-xs text-red-800 font-mono">{deployStatus.deployment_error}</p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-500">
+                      Save the agent and click <strong>Deploy</strong> to create the AgentCore Runtime.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Prompt for new agents */}
+              {formData.runtime_backend === 'agentcore' && isNewAgent && (
+                <div className="p-5 bg-amber-50 border border-amber-200 rounded-2xl flex items-center gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />
+                  <p className="text-sm text-amber-800">
+                    Save the agent first — the Deploy button appears once the agent exists.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 6: MARKETPLACE */}
           {activeTab === 'marketplace' && (
             <div className="bg-white rounded-2xl shadow-sm border border-blue-200 p-8 mb-8">
               <div className="flex items-center mb-6">
