@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, FolderOpen, Video, FileText, ArrowDownToLine, ArrowLeftRight, Trash2, Tv, Search, RefreshCw } from 'lucide-react';
+import { ArrowLeft, FolderOpen, Video, FileText, ArrowDownToLine, ArrowLeftRight, Trash2, Tv, Search, RefreshCw, RefreshCcw } from 'lucide-react';
 import { apiService } from '../services/api';
 import Modal from '../components/ui/Modal';
 import FolderTree from '../components/FolderTree';
@@ -26,6 +26,7 @@ interface RepositoryDetail {
   name: string;
   created_at: string;
   resources: Resource[];
+  vector_db_type?: string | null;
   folders: Array<{
     folder_id: number;
     name: string;
@@ -43,6 +44,14 @@ interface RepositoryDetail {
   media: Media[];
   transcription_service_id?: number | null;
   video_ai_service_id?: number | null;
+}
+
+interface S3SyncResult {
+  added_to_mattin: string[];
+  uploaded_to_s3: string[];
+  orphaned_in_mattin: string[];
+  already_in_sync: string[];
+  ingestion_job_id: string | null;
 }
 
   interface Media {
@@ -166,6 +175,11 @@ const RepositoryDetailPage: React.FC = () => {
   const [showMoveMediaModal, setShowMoveMediaModal] = useState(false);
   const [mediaToMove, setMediaToMove] = useState<Media | null>(null);
   const [moveMediaToFolderId, setMoveMediaToFolderId] = useState<number | null>(null);
+
+  // S3 sync state
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<S3SyncResult | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   useEffect(() => {
     if (appId && repositoryId) {
@@ -472,6 +486,27 @@ const RepositoryDetailPage: React.FC = () => {
     }
   };
 
+  const handleSyncS3 = async () => {
+    if (!appId || !repositoryId) return;
+    setSyncing(true);
+    setSyncResult(null);
+    setSyncError(null);
+    try {
+      const result = await apiService.syncRepositoryS3(
+        Number.parseInt(appId),
+        Number.parseInt(repositoryId),
+      );
+      setSyncResult(result as S3SyncResult);
+      // Reload list so newly registered resources appear
+      await loadRepository(false);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'S3 sync failed';
+      setSyncError(msg);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const handleDeleteResource = (resource: Resource) => {
     setResourceToDelete(resource);
     setShowDeleteModal(true);
@@ -670,6 +705,19 @@ const RepositoryDetailPage: React.FC = () => {
           >
             <Search className="w-4 h-4" /> Search
           </button>
+          {canEdit && repository.vector_db_type === 'BEDROCK_KB' && (
+            <button
+              onClick={handleSyncS3}
+              disabled={syncing}
+              className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 disabled:opacity-50"
+              title="Sync Mattin repository with the configured S3 bucket"
+            >
+              {syncing
+                ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                : <RefreshCcw className="w-4 h-4" />}
+              Sync S3
+            </button>
+          )}
           {canEdit && (
             <>
               <button
@@ -710,6 +758,29 @@ const RepositoryDetailPage: React.FC = () => {
       {/* Error Message */}
       {error && <Alert type="error" message={error} onDismiss={() => setError(null)} className="mb-6" />}
       {reindexNotice && <Alert type={reindexNotice.type} message={reindexNotice.text} onDismiss={() => setReindexNotice(null)} className="mb-6" />}
+      {syncError && <Alert type="error" message={syncError} onDismiss={() => setSyncError(null)} className="mb-6" />}
+      {syncResult && (
+        <Alert
+          type="success"
+          onDismiss={() => setSyncResult(null)}
+          className="mb-6"
+          message={
+            [
+              syncResult.added_to_mattin.length > 0 && `${syncResult.added_to_mattin.length} file(s) registered from S3 into Mattin`,
+              syncResult.uploaded_to_s3.length > 0 && `${syncResult.uploaded_to_s3.length} file(s) uploaded to S3`,
+              syncResult.orphaned_in_mattin.length > 0 && `${syncResult.orphaned_in_mattin.length} orphaned resource(s) (not in S3 or local storage)`,
+              syncResult.already_in_sync.length > 0 && `${syncResult.already_in_sync.length} file(s) already in sync`,
+              syncResult.ingestion_job_id && `Bedrock ingestion job started`,
+              syncResult.added_to_mattin.length === 0 &&
+                syncResult.uploaded_to_s3.length === 0 &&
+                syncResult.orphaned_in_mattin.length === 0 &&
+                'Repository and S3 bucket are already in sync',
+            ]
+              .filter(Boolean)
+              .join(' • ')
+          }
+        />
+      )}
 
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">

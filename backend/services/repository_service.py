@@ -64,6 +64,10 @@ class RepositoryService:
         repository: Repository,
         embedding_service_id: Optional[int] = None,
         vector_db_type: Optional[str] = None,
+        bedrock_kb_id: Optional[str] = None,
+        bedrock_s3_bucket: Optional[str] = None,
+        bedrock_s3_prefix: Optional[str] = None,
+        bedrock_datasource_id: Optional[str] = None,
         db: Session = None
     ) -> Repository:
         """
@@ -96,7 +100,11 @@ class RepositoryService:
             'fixed_metadata': False,
             'metadata_definition_id': parser_id,
             'embedding_service_id': embedding_service_id,
-            'vector_db_type': resolved_vector_db_type
+            'vector_db_type': resolved_vector_db_type,
+            'bedrock_kb_id': bedrock_kb_id,
+            'bedrock_s3_bucket': bedrock_s3_bucket,
+            'bedrock_s3_prefix': bedrock_s3_prefix,
+            'bedrock_datasource_id': bedrock_datasource_id,
         }
         silo = silo_service.create_or_update_silo(silo_data, SiloType.REPO, db)
         
@@ -257,7 +265,7 @@ class RepositoryService:
         
         if repository_id == 0:
             # New repository
-            vector_db_options = VectorStoreFactory.get_available_type_options()
+            vector_db_options = VectorStoreFactory.get_silo_type_options()
             app_es = EmbeddingServiceRepository.get_by_app_id(db, app_id)
             system_es = EmbeddingServiceRepository.get_system_services(db)
             embedding_services = (
@@ -371,7 +379,7 @@ class RepositoryService:
                 except Exception as e:
                     logger.warning(f"Error parsing metadata fields for repository {repository_id}: {str(e)}")
         
-        vector_db_options = VectorStoreFactory.get_available_type_options()
+        vector_db_options = VectorStoreFactory.get_silo_type_options()
         if repo.silo and getattr(repo.silo, 'vector_db_type', None):
             vector_db_type = repo.silo.vector_db_type
         else:
@@ -390,6 +398,10 @@ class RepositoryService:
             metadata_fields=metadata_fields,
             vector_db_type=vector_db_type,
             vector_db_options=vector_db_options,
+            bedrock_kb_id=getattr(repo.silo, 'bedrock_kb_id', None) if repo.silo else None,
+            bedrock_s3_bucket=getattr(repo.silo, 'bedrock_s3_bucket', None) if repo.silo else None,
+            bedrock_s3_prefix=getattr(repo.silo, 'bedrock_s3_prefix', None) if repo.silo else None,
+            bedrock_datasource_id=getattr(repo.silo, 'bedrock_datasource_id', None) if repo.silo else None,
             media=media_list,
             ai_services=ai_services,
             transcription_service_id=repo.transcription_service_id,
@@ -415,7 +427,7 @@ class RepositoryService:
                     detail="vector_db_type must be a string",
                 )
             candidate_type = repo_data.vector_db_type.strip().upper()
-            if candidate_type and candidate_type not in VectorStoreFactory.IMPLEMENTED_TYPES:
+            if candidate_type and candidate_type not in VectorStoreFactory.SILO_VECTOR_DB_TYPES:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=f"Unsupported vector_db_type '{candidate_type}'",
@@ -435,6 +447,10 @@ class RepositoryService:
             repo,
             repo_data.embedding_service_id,
             normalized_vector_db_type,
+            getattr(repo_data, 'bedrock_kb_id', None),
+            getattr(repo_data, 'bedrock_s3_bucket', None),
+            getattr(repo_data, 'bedrock_s3_prefix', None),
+            getattr(repo_data, 'bedrock_datasource_id', None),
             db,
         )
 

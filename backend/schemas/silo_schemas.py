@@ -13,6 +13,10 @@ class SiloListItemSchema(BaseModel):
     created_at: Optional[datetime] = None
     docs_count: int
     vector_db_type: Optional[str] = None
+    bedrock_kb_id: Optional[str] = None
+    bedrock_s3_bucket: Optional[str] = None
+    bedrock_s3_prefix: Optional[str] = None
+    bedrock_datasource_id: Optional[str] = None
     is_frozen: bool = False
 
     model_config = ConfigDict(from_attributes=True)
@@ -27,6 +31,10 @@ class SiloDetailSchema(BaseModel):
     created_at: Optional[datetime] = None
     docs_count: int
     vector_db_type: Optional[str] = None
+    bedrock_kb_id: Optional[str] = None
+    bedrock_s3_bucket: Optional[str] = None
+    bedrock_s3_prefix: Optional[str] = None
+    bedrock_datasource_id: Optional[str] = None
     # Current values for editing
     metadata_definition_id: Optional[int] = None
     embedding_service_id: Optional[int] = None
@@ -49,6 +57,10 @@ class CreateSiloSchema(BaseModel):
     output_parser_id: Optional[int] = None
     embedding_service_id: Optional[int] = None
     vector_db_type: Optional[str] = None
+    bedrock_kb_id: Optional[str] = None
+    bedrock_s3_bucket: Optional[str] = None
+    bedrock_s3_prefix: Optional[str] = None
+    bedrock_datasource_id: Optional[str] = None
 
 
 class UpdateSiloSchema(BaseModel):
@@ -57,6 +69,10 @@ class UpdateSiloSchema(BaseModel):
     description: Optional[str] = None
     type: Optional[str] = None
     output_parser_id: Optional[int] = None
+    bedrock_kb_id: Optional[str] = None
+    bedrock_s3_bucket: Optional[str] = None
+    bedrock_s3_prefix: Optional[str] = None
+    bedrock_datasource_id: Optional[str] = None
 
 
 # Kept for backward compatibility with the public API router

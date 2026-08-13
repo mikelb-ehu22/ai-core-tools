@@ -17,6 +17,10 @@ interface Silo {
   created_at?: string;
   docs_count: number;
   vector_db_type?: string;
+  bedrock_kb_id?: string;
+  bedrock_s3_bucket?: string;
+  bedrock_s3_prefix?: string;
+  bedrock_datasource_id?: string;
   metadata_definition_id?: number;
   embedding_service_id?: number;
   output_parsers?: { parser_id: number; name: string }[];
@@ -32,6 +36,10 @@ interface SiloFormData {
   output_parser_id?: number;
   embedding_service_id?: number;
   vector_db_type?: string;
+  bedrock_kb_id?: string;
+  bedrock_s3_bucket?: string;
+  bedrock_s3_prefix?: string;
+  bedrock_datasource_id?: string;
 }
 
 // Define the props for the component
@@ -49,7 +57,11 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
     type: 'CUSTOM', // Always CUSTOM for this interface
     output_parser_id: undefined,
     embedding_service_id: undefined,
-    vector_db_type: 'PGVECTOR'
+    vector_db_type: 'PGVECTOR',
+    bedrock_kb_id: undefined,
+    bedrock_s3_bucket: undefined,
+    bedrock_s3_prefix: undefined,
+    bedrock_datasource_id: undefined,
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +102,11 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
       type: 'CUSTOM',
       output_parser_id: silo?.metadata_definition_id || undefined,
       embedding_service_id: silo?.embedding_service_id || undefined,
-      vector_db_type: vectorDbTypeValue
+      vector_db_type: vectorDbTypeValue,
+      bedrock_kb_id: silo?.bedrock_kb_id || undefined,
+      bedrock_s3_bucket: silo?.bedrock_s3_bucket || undefined,
+      bedrock_s3_prefix: silo?.bedrock_s3_prefix || undefined,
+      bedrock_datasource_id: silo?.bedrock_datasource_id || undefined,
     }));
   }, [silo]);
 
@@ -163,6 +179,16 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
 
     if (!isEditing && !formData.vector_db_type) {
       setError('Vector database selection is required');
+      return;
+    }
+
+    if (formData.vector_db_type === 'BEDROCK_KB' && !formData.bedrock_kb_id?.trim()) {
+      setError('Bedrock Knowledge Base ID is required when using BEDROCK_KB');
+      return;
+    }
+
+    if (formData.vector_db_type === 'BEDROCK_KB' && !formData.bedrock_s3_bucket?.trim()) {
+      setError('S3 Bucket is required to enable file uploads for BEDROCK_KB silos');
       return;
     }
 
@@ -241,7 +267,8 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
                 disabled={isSubmitting}
               />
             </div>
-            {/* Metadata Definition (Output Parser) */}
+            {/* Metadata Definition (Output Parser) — hidden for BEDROCK_KB */}
+            {formData.vector_db_type !== 'BEDROCK_KB' && (
             <div>
               <label htmlFor="output_parser_id" className="block text-sm font-medium text-gray-700 mb-2">
                 Metadata Definition
@@ -265,11 +292,14 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
                 Optional: Define structured metadata for documents in this silo.
               </p>
             </div>
+            )}
 
             {/* Embedding Service */}
             <div>
               <label htmlFor="embedding_service_id" className="block text-sm font-medium text-gray-700 mb-2">
-                Embedding Service <span className="text-red-500">*</span>
+                {formData.vector_db_type === 'BEDROCK_KB'
+                  ? <>AWS Credentials <span className="text-red-500">*</span></>
+                  : <>Embedding Service <span className="text-red-500">*</span></>}
               </label>
               <select
                 id="embedding_service_id"
@@ -289,11 +319,15 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
               </select>
               {isEditing ? (
                 <p className="mt-1 text-sm text-amber-600">
-                  The embedding service cannot be changed after a silo is created.
+                  {formData.vector_db_type === 'BEDROCK_KB'
+                    ? 'The AWS credentials service cannot be changed after a silo is created.'
+                    : 'The embedding service cannot be changed after a silo is created.'}
                 </p>
               ) : (
                 <p className="mt-1 text-sm text-gray-500">
-                  Required: Choose the embedding service for vector generation.
+                  {formData.vector_db_type === 'BEDROCK_KB'
+                    ? 'Required: Select a Bedrock EmbeddingService that holds the AWS Access Key ID and Secret.'
+                    : 'Required: Choose the embedding service for vector generation.'}
                 </p>
               )}
             </div>
@@ -334,6 +368,90 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
                 </p>
               )}
             </div>
+
+            {/* Bedrock Knowledge Base ID — only for BEDROCK_KB type */}
+            {formData.vector_db_type === 'BEDROCK_KB' && (
+              <div>
+                <label htmlFor="bedrock_kb_id" className="block text-sm font-medium text-gray-700 mb-2">
+                  Bedrock Knowledge Base ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="bedrock_kb_id"
+                  name="bedrock_kb_id"
+                  value={formData.bedrock_kb_id || ''}
+                  onChange={handleChange}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent font-mono"
+                  placeholder="e.g. ABCDEF1234"
+                  disabled={isSubmitting}
+                />
+                <p className="mt-1 text-sm text-gray-500">
+                  The Knowledge Base ID shown in AWS Bedrock console.
+                </p>
+              </div>
+            )}
+
+            {/* S3 bucket & data source fields — only for BEDROCK_KB */}
+            {formData.vector_db_type === 'BEDROCK_KB' && (
+              <>
+                <div>
+                  <label htmlFor="bedrock_s3_bucket" className="block text-sm font-medium text-gray-700 mb-2">
+                    S3 Bucket <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="bedrock_s3_bucket"
+                    name="bedrock_s3_bucket"
+                    value={formData.bedrock_s3_bucket || ''}
+                    onChange={handleChange}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent font-mono"
+                    placeholder="my-kb-bucket"
+                    disabled={isSubmitting}
+                  />
+                  <p className="mt-1 text-sm text-gray-500">
+                    S3 bucket linked to the KB data source — uploaded files will be stored here.
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="bedrock_s3_prefix" className="block text-sm font-medium text-gray-700 mb-2">
+                    S3 Prefix <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="bedrock_s3_prefix"
+                    name="bedrock_s3_prefix"
+                    value={formData.bedrock_s3_prefix || ''}
+                    onChange={handleChange}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent font-mono"
+                    placeholder="kb-docs/project-a"
+                    disabled={isSubmitting}
+                  />
+                  <p className="mt-1 text-sm text-gray-500">
+                    Optional folder prefix within the bucket.
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="bedrock_datasource_id" className="block text-sm font-medium text-gray-700 mb-2">
+                    Data Source ID <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="bedrock_datasource_id"
+                    name="bedrock_datasource_id"
+                    value={formData.bedrock_datasource_id || ''}
+                    onChange={handleChange}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent font-mono"
+                    placeholder="e.g. DATASRC1234"
+                    disabled={isSubmitting}
+                  />
+                  <p className="mt-1 text-sm text-gray-500">
+                    The S3 data source ID in your KB. If set, an ingestion job is triggered on each upload.
+                  </p>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Error Message */}
@@ -374,29 +492,59 @@ function SiloForm({ silo, onSubmit, onCancel}: Readonly<SiloFormProps>) {
       </form>
 
       {/* Info Section */}
-      <div className="mt-8 bg-blue-50 border border-blue-200 rounded-lg p-4">
-        <div className="flex">
-          <div className="flex-shrink-0">
-            <Info className="w-4 h-4 text-blue-400" />
-          </div>
-          <div className="ml-3">
-            <h3 className="text-sm font-medium text-blue-800">
-              About Custom Silos
-            </h3>
-            <div className="mt-2 text-sm text-blue-700">
-              <p>
-                Custom silos are vector storage containers that enable semantic search and retrieval. 
-                They store document embeddings and allow AI agents to find relevant information quickly.
-              </p>
-              <p className="mt-2">
-                <strong>Embedding Service:</strong> Required for converting text to vectors.
-                <br />
-                <strong>Metadata Definition:</strong> Optional structured data for filtering and organization.
-              </p>
+      {formData.vector_db_type === 'BEDROCK_KB' ? (
+        <div className="mt-8 bg-orange-50 border border-orange-200 rounded-lg p-4">
+          <div className="flex">
+            <div className="flex-shrink-0">
+              <Info className="w-4 h-4 text-orange-400" />
+            </div>
+            <div className="ml-3">
+              <h3 className="text-sm font-medium text-orange-800">
+                About Bedrock Knowledge Base Silos
+              </h3>
+              <div className="mt-2 text-sm text-orange-700">
+                <p>
+                  This silo type delegates retrieval to an existing AWS Bedrock Knowledge Base.
+                  When an S3 bucket and data source are configured, files uploaded via a linked repository
+                  are automatically pushed to S3 and synced to the KB via an ingestion job.
+                </p>
+                <p className="mt-2">
+                  <strong>Read-only mode:</strong> Leave the S3 bucket empty to use the KB for retrieval
+                  only — documents must be managed directly in AWS.
+                </p>
+                <p className="mt-2">
+                  <strong>AWS Credentials:</strong> Select a Bedrock EmbeddingService that holds your
+                  AWS Access Key ID and Secret Access Key.
+                </p>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="mt-8 bg-blue-50 border border-blue-200 rounded-lg p-4">
+          <div className="flex">
+            <div className="flex-shrink-0">
+              <Info className="w-4 h-4 text-blue-400" />
+            </div>
+            <div className="ml-3">
+              <h3 className="text-sm font-medium text-blue-800">
+                About Custom Silos
+              </h3>
+              <div className="mt-2 text-sm text-blue-700">
+                <p>
+                  Custom silos are vector storage containers that enable semantic search and retrieval. 
+                  They store document embeddings and allow AI agents to find relevant information quickly.
+                </p>
+                <p className="mt-2">
+                  <strong>Embedding Service:</strong> Required for converting text to vectors.
+                  <br />
+                  <strong>Metadata Definition:</strong> Optional structured data for filtering and organization.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

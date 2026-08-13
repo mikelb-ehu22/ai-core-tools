@@ -1016,14 +1016,14 @@ class ApiService {
     return this.request(`/internal/apps/${appId}/silos/0`);
   }
 
-  async createSilo(appId: number, data: { name: string; description?: string; embedding_service_id?: number; vector_db_type?: string; fixed_metadata?: boolean }) {
+  async createSilo(appId: number, data: { name: string; description?: string; embedding_service_id?: number; vector_db_type?: string; fixed_metadata?: boolean; bedrock_kb_id?: string; bedrock_s3_bucket?: string; bedrock_s3_prefix?: string; bedrock_datasource_id?: string }) {
     return this.request(`/internal/apps/${appId}/silos/`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
   }
 
-  async updateSilo(appId: number, siloId: number, data: { name: string; description?: string; fixed_metadata?: boolean; status?: string }) {
+  async updateSilo(appId: number, siloId: number, data: { name: string; description?: string; fixed_metadata?: boolean; status?: string; bedrock_kb_id?: string; bedrock_s3_bucket?: string; bedrock_s3_prefix?: string; bedrock_datasource_id?: string }) {
     return this.request(`/internal/apps/${appId}/silos/${siloId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -1230,7 +1230,7 @@ class ApiService {
     return this.request(`/internal/apps/${appId}/repositories/${repositoryId}`);
   }
 
-  async createRepository(appId: number, data: { name: string; embedding_service_id?: number; vector_db_type?: string; transcription_service_id?: number; video_ai_service_id?: number }) {
+  async createRepository(appId: number, data: { name: string; embedding_service_id?: number; vector_db_type?: string; bedrock_kb_id?: string; bedrock_s3_bucket?: string; bedrock_s3_prefix?: string; bedrock_datasource_id?: string; transcription_service_id?: number; video_ai_service_id?: number }) {
     return this.request(`/internal/apps/${appId}/repositories/`, {
       method: 'POST',
       body: JSON.stringify(data),
@@ -1267,6 +1267,12 @@ class ApiService {
   async deleteResource(appId: number, repositoryId: number, resourceId: number) {
     return this.request(`/internal/apps/${appId}/repositories/${repositoryId}/resources/${resourceId}`, {
       method: 'DELETE',
+    });
+  }
+
+  async syncRepositoryS3(appId: number, repositoryId: number) {
+    return this.request(`/internal/apps/${appId}/repositories/${repositoryId}/sync-s3`, {
+      method: 'POST',
     });
   }
 

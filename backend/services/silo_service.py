@@ -324,6 +324,24 @@ class SiloService:
             if not silo.embedding_service:
                 raise ValidationError(f"Silo {silo_id} has no embedding service configured")
 
+            # BEDROCK_KB: build a per-silo store (non-singleton) and return early
+            if (silo.vector_db_type or '').upper() == 'BEDROCK_KB':
+                if not silo.bedrock_kb_id:
+                    raise ValidationError(
+                        f"Silo {silo_id} is of type BEDROCK_KB but has no bedrock_kb_id configured"
+                    )
+                kb_store = VectorStoreFactory.get_bedrock_kb_store(silo)
+                k = int((search_params or {}).get('k', 30))
+                logger.debug(
+                    "get_silo_retriever: using BedrockKnowledgeBaseStore for silo %d, kb_id=%s, k=%d",
+                    silo_id, silo.bedrock_kb_id, k,
+                )
+                return kb_store.get_retriever(
+                    collection_name=COLLECTION_PREFIX + str(silo_id),
+                    embedding_service=silo.embedding_service,
+                    search_params={'k': k},
+                )
+
             logger.debug(f"Getting retriever for silo {silo_id} with embedding service: {silo.embedding_service.name}")
             
             collection_name = COLLECTION_PREFIX + str(silo_id)
@@ -420,11 +438,17 @@ class SiloService:
             requested_vector_db_type = requested_vector_db_type.strip().upper()
             if not requested_vector_db_type:
                 requested_vector_db_type = None
-            elif requested_vector_db_type not in VectorStoreFactory.IMPLEMENTED_TYPES:
-                supported = ', '.join(VectorStoreFactory.IMPLEMENTED_TYPES)
+            elif requested_vector_db_type not in VectorStoreFactory.SILO_VECTOR_DB_TYPES:
+                supported = ', '.join(VectorStoreFactory.SILO_VECTOR_DB_TYPES)
                 raise ValidationError(
                     f"Unsupported vector_db_type '{requested_vector_db_type}'. Supported types: {supported}"
                 )
+            elif requested_vector_db_type == 'BEDROCK_KB':
+                bedrock_kb_id = (silo_data.get('bedrock_kb_id') or '').strip()
+                if not bedrock_kb_id:
+                    raise ValidationError(
+                        "bedrock_kb_id is required when vector_db_type is BEDROCK_KB"
+                    )
 
         # Validate required fields
         required_fields = ['name', 'app_id']
@@ -536,6 +560,10 @@ class SiloService:
         silo.status = data.get('status')
         silo.app_id = data['app_id']
         silo.fixed_metadata = bool(data.get('fixed_metadata', False))
+        silo.bedrock_kb_id = data.get('bedrock_kb_id') or None
+        silo.bedrock_s3_bucket = data.get('bedrock_s3_bucket') or None
+        silo.bedrock_s3_prefix = data.get('bedrock_s3_prefix') or None
+        silo.bedrock_datasource_id = data.get('bedrock_datasource_id') or None
         # Don't override metadata_definition_id here as it's handled above
         # silo.metadata_definition_id = data.get('metadata_definition_id') or None
             
@@ -892,6 +920,54 @@ class SiloService:
             
             file_extension = os.path.splitext(resource_with_relations.uri)[1].lower()
 
+            # BEDROCK_KB: upload file to S3 and trigger an ingestion job instead of local vectorization
+            if (resource_with_relations.repository.silo.vector_db_type or '').upper() == 'BEDROCK_KB':
+                from services.bedrock_kb_ingestion_service import BedrockKBIngestionService
+                _kb_silo = resource_with_relations.repository.silo
+                if not _kb_silo.bedrock_s3_bucket:
+                    logger.warning(
+                        "BEDROCK_KB silo %d has no bedrock_s3_bucket; skipping upload for resource %d",
+                        _kb_silo.silo_id, resource_with_relations.resource_id,
+                    )
+                    return index_batch
+                _s3_key = BedrockKBIngestionService.build_s3_key(_kb_silo, resource_with_relations.uri)
+                if os.path.exists(path):
+                    # First upload: send to S3 then remove the local copy so files are
+                    # not stored in both places. S3 is the source of truth for BEDROCK_KB.
+                    with open(path, 'rb') as _fh:
+                        BedrockKBIngestionService.upload_file(_kb_silo, _s3_key, _fh.read())
+                    try:
+                        os.remove(path)
+                        logger.info(
+                            "BEDROCK_KB silo %d: removed local copy of resource %d after S3 upload",
+                            _kb_silo.silo_id, resource_with_relations.resource_id,
+                        )
+                    except OSError as _rm_exc:
+                        logger.warning(
+                            "BEDROCK_KB silo %d: could not remove local copy %s: %s",
+                            _kb_silo.silo_id, path, _rm_exc,
+                        )
+                else:
+                    # Re-index path: file already lives in S3, just re-trigger ingestion.
+                    logger.info(
+                        "BEDROCK_KB silo %d resource %d: local file absent, skipping re-upload",
+                        _kb_silo.silo_id, resource_with_relations.resource_id,
+                    )
+                if _kb_silo.bedrock_datasource_id:
+                    try:
+                        BedrockKBIngestionService.start_ingestion_job(_kb_silo)
+                    except Exception as _ingest_exc:
+                        logger.warning(
+                            "Failed to start ingestion job for BEDROCK_KB silo %d: %s",
+                            _kb_silo.silo_id, _ingest_exc,
+                        )
+                else:
+                    logger.warning(
+                        "BEDROCK_KB silo %d has no bedrock_datasource_id; ingestion not triggered",
+                        _kb_silo.silo_id,
+                    )
+                return index_batch
+
             # Prepare base metadata
             base_metadata = {
                 "repository_id": resource_with_relations.repository_id,
@@ -955,6 +1031,9 @@ class SiloService:
         ``delete_resource`` (tolerant) and ``reindex_resource`` (fail-fast) delegate here.
         """
         embedding_service = silo.embedding_service
+        # BEDROCK_KB silos have no local vector chunks to delete
+        if (silo.vector_db_type or '').upper() == 'BEDROCK_KB':
+            return
         _get_vector_store(silo).delete_documents(
             collection_name,
             ids={"resource_id": {"$eq": resource_id}},
@@ -1152,6 +1231,22 @@ class SiloService:
             silo = SiloRepository.get_by_id(resource.repository.silo_id, session)
             if not silo:
                 logger.error(f"Silo no encontrado para el recurso {resource.resource_id}")
+                return
+
+            # BEDROCK_KB: delete file from S3 and trigger re-ingestion instead of vector deletion
+            if (silo.vector_db_type or '').upper() == 'BEDROCK_KB':
+                if silo.bedrock_s3_bucket:
+                    from services.bedrock_kb_ingestion_service import BedrockKBIngestionService
+                    _s3_key = BedrockKBIngestionService.build_s3_key(silo, resource.uri)
+                    try:
+                        BedrockKBIngestionService.delete_file(silo, _s3_key)
+                        if silo.bedrock_datasource_id:
+                            BedrockKBIngestionService.start_ingestion_job(silo)
+                    except Exception as _s3_exc:
+                        logger.warning(
+                            "BEDROCK_KB S3 deletion failed for silo %d resource %d: %s",
+                            silo.silo_id, resource.resource_id, _s3_exc,
+                        )
                 return
 
             # Check if silo has embedding service
@@ -1527,7 +1622,7 @@ class SiloService:
         if silo_id == 0:
             # New silo
             logger.info("Returning new silo template")
-            vector_db_options = VectorStoreFactory.get_available_type_options()
+            vector_db_options = VectorStoreFactory.get_silo_type_options()
             default_vector_db_type = _resolve_vector_db_type()
             return SiloDetailSchema(
                 silo_id=0,
@@ -1599,7 +1694,7 @@ class SiloService:
         try:
             logger.info(f"Creating SiloDetailSchema for silo {silo_id}")
             vector_db_type = _resolve_vector_db_type(silo)
-            vector_db_options = VectorStoreFactory.get_available_type_options()
+            vector_db_options = VectorStoreFactory.get_silo_type_options()
             return SiloDetailSchema(
                 silo_id=silo.silo_id,
                 name=silo.name,
@@ -1608,6 +1703,10 @@ class SiloService:
                 created_at=silo.create_date,
                 docs_count=docs_count,
                 vector_db_type=vector_db_type,
+                bedrock_kb_id=silo.bedrock_kb_id,
+                bedrock_s3_bucket=silo.bedrock_s3_bucket,
+                bedrock_s3_prefix=silo.bedrock_s3_prefix,
+                bedrock_datasource_id=silo.bedrock_datasource_id,
                 # Current values for editing
                 metadata_definition_id=silo.metadata_definition_id,
                 embedding_service_id=silo.embedding_service_id,
@@ -1643,7 +1742,11 @@ class SiloService:
             'type': silo_data.type,
             'output_parser_id': silo_data.output_parser_id,
             'embedding_service_id': getattr(silo_data, 'embedding_service_id', None),
-            'vector_db_type': getattr(silo_data, 'vector_db_type', None)
+            'vector_db_type': getattr(silo_data, 'vector_db_type', None),
+            'bedrock_kb_id': getattr(silo_data, 'bedrock_kb_id', None),
+            'bedrock_s3_bucket': getattr(silo_data, 'bedrock_s3_bucket', None),
+            'bedrock_s3_prefix': getattr(silo_data, 'bedrock_s3_prefix', None),
+            'bedrock_datasource_id': getattr(silo_data, 'bedrock_datasource_id', None),
         }
         
         # Create or update using the existing service

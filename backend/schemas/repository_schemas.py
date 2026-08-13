@@ -38,6 +38,10 @@ class RepositoryDetailSchema(BaseModel):
     silo_id: Optional[int] = None
     vector_db_type: Optional[str] = None
     vector_db_options: List[Dict[str, Any]] = []
+    bedrock_kb_id: Optional[str] = None
+    bedrock_s3_bucket: Optional[str] = None
+    bedrock_s3_prefix: Optional[str] = None
+    bedrock_datasource_id: Optional[str] = None
     metadata_fields: Optional[List[MetadataFieldSchema]] = []
     media: List[MediaResponse] = []
     ai_services: List[Dict[str, Any]] = []
@@ -54,6 +58,10 @@ class CreateRepositorySchema(BaseModel):
     status: Optional[str] = None
     embedding_service_id: Optional[int] = None
     vector_db_type: Optional[str] = None
+    bedrock_kb_id: Optional[str] = None
+    bedrock_s3_bucket: Optional[str] = None
+    bedrock_s3_prefix: Optional[str] = None
+    bedrock_datasource_id: Optional[str] = None
     transcription_service_id: Optional[int] = None
     video_ai_service_id: Optional[int] = None
 

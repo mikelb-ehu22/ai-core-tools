@@ -9,6 +9,7 @@ class SiloType(Enum):
     REPO = "REPO"
     DOMAIN = "DOMAIN"
     SHAREPOINT = "SHAREPOINT"
+    BEDROCK_KB = "BEDROCK_KB"
     
 class Silo(Base):
     __tablename__ = 'Silo'
@@ -26,6 +27,10 @@ class Silo(Base):
     embedding_service_id = Column(Integer, ForeignKey('embedding_service.service_id'), nullable=True)
     embedding_service = relationship('EmbeddingService', uselist=False)
     vector_db_type = Column(String(45), default='PGVECTOR')
+    bedrock_kb_id = Column(String(255), nullable=True)
+    bedrock_s3_bucket = Column(String(255), nullable=True)
+    bedrock_s3_prefix = Column(String(500), nullable=True)
+    bedrock_datasource_id = Column(String(255), nullable=True)
 
     is_frozen = Column(Boolean, default=False, nullable=False)
     agents = relationship('Agent', lazy=True)

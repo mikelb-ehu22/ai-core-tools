@@ -334,6 +334,48 @@ async def upload_resources(
     return result
 
 
+@repositories_router.post(
+    "/{repository_id}/sync-s3",
+    summary="Sync BEDROCK_KB repository with its S3 bucket",
+    tags=["Resources"],
+)
+async def sync_repository_s3(
+    app_id: int,
+    repository_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    auth_context: Annotated[AuthContext, Depends(get_current_user_oauth)],
+    role: Annotated[AppRole, Depends(require_min_role("editor"))],
+):
+    """
+    Synchronise a BEDROCK_KB repository with its configured S3 bucket.
+
+    - **S3 → Mattin**: files found in S3 that have no Resource record in Mattin
+      are registered as new resources.
+    - **Mattin → S3**: resources recorded in Mattin that are missing from S3 are
+      uploaded from the local copy (if it still exists).
+    - **Orphaned**: resources in Mattin with neither an S3 object nor a local copy
+      are listed but left unchanged.
+    - A single Bedrock KB ingestion job is triggered at the end when any change
+      was made and the silo has a Data Source ID configured.
+
+    Only available for repositories linked to a **BEDROCK_KB** silo.
+    """
+    _validate_repository_app_ownership(repository_id, app_id, db)
+    try:
+        result = ResourceService.sync_with_s3(repository_id, db)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.exception(
+            "sync-s3 failed for repository %d app %d", repository_id, app_id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"S3 sync failed: {exc}",
+        )
+    return result
+
+
 @repositories_router.post("/{repository_id}/resources/{resource_id}/move",
                          summary="Move resource to different folder",
                          tags=["Resources"])

@@ -336,6 +336,126 @@ class ResourceService:
         logger.info(f"Successfully indexed {indexed_count}/{len(resources)} resources")
 
     @staticmethod
+    def sync_with_s3(repository_id: int, db: Session) -> dict:
+        """Synchronise a BEDROCK_KB repository with its S3 bucket.
+
+        Sync rules:
+        - S3 file not in Mattin  → create a Resource record in the DB.
+        - Mattin resource not in S3 + local copy exists → upload to S3 and remove local copy.
+        - Mattin resource not in S3 + no local copy → reported as orphaned (no DB change).
+        - Present in both → already in sync.
+
+        A single Bedrock KB ingestion job is triggered at the end when any
+        change was made and the silo has a datasource_id configured.
+
+        Returns a summary dict.
+        """
+        from services.bedrock_kb_ingestion_service import BedrockKBIngestionService
+        from repositories.resource_repository import ResourceRepository
+
+        # ── load repository + silo ──────────────────────────────────────────
+        repo = ResourceRepository.get_repository_by_id(db, repository_id)
+        if repo is None:
+            raise ValueError(f"Repository {repository_id} not found")
+
+        silo = getattr(repo, 'silo', None)
+        if silo is None or (getattr(silo, 'vector_db_type', None) or '').upper() != 'BEDROCK_KB':
+            raise ValueError(
+                f"Repository {repository_id} is not linked to a BEDROCK_KB silo"
+            )
+
+        if not silo.bedrock_s3_bucket:
+            raise ValueError(
+                f"BEDROCK_KB silo {silo.silo_id} has no bedrock_s3_bucket configured"
+            )
+
+        # ── fetch both sides ────────────────────────────────────────────────
+        s3_files: dict = BedrockKBIngestionService.list_s3_files(silo)      # {filename: s3_key}
+        db_resources: list = ResourceRepository.get_by_repository_id(db, repository_id)
+        mattin_uris: set = {r.uri for r in db_resources}
+        s3_filenames: set = set(s3_files.keys())
+
+        added_to_mattin: list = []
+        uploaded_to_s3: list = []
+        orphaned_in_mattin: list = []
+        already_in_sync: list = []
+        changed = False
+
+        # ── S3 → Mattin: files in S3 that have no Resource record ───────────
+        for filename in sorted(s3_filenames - mattin_uris):
+            ext = os.path.splitext(filename)[1].lower()
+            name = os.path.splitext(filename)[0]
+            resource = Resource(
+                name=name,
+                uri=filename,
+                repository_id=repository_id,
+                type=ext,
+            )
+            ResourceRepository.create(db, resource)
+            added_to_mattin.append(filename)
+            changed = True
+            logger.info(
+                "sync_with_s3: created Resource record for '%s' (repo %d)",
+                filename, repository_id,
+            )
+
+        # ── Mattin → S3: resources with no corresponding S3 object ──────────
+        for resource in db_resources:
+            if resource.uri in s3_filenames:
+                already_in_sync.append(resource.uri)
+                continue
+
+            local_path = os.path.join(REPO_BASE_FOLDER, str(repository_id), resource.uri)
+            if os.path.exists(local_path):
+                s3_key = BedrockKBIngestionService.build_s3_key(silo, resource.uri)
+                with open(local_path, 'rb') as fh:
+                    BedrockKBIngestionService.upload_file(silo, s3_key, fh.read())
+                try:
+                    os.remove(local_path)
+                except OSError as exc:
+                    logger.warning(
+                        "sync_with_s3: could not remove local copy %s: %s", local_path, exc
+                    )
+                uploaded_to_s3.append(resource.uri)
+                changed = True
+                logger.info(
+                    "sync_with_s3: uploaded '%s' to S3 and removed local copy (repo %d)",
+                    resource.uri, repository_id,
+                )
+            else:
+                orphaned_in_mattin.append(resource.uri)
+                logger.warning(
+                    "sync_with_s3: resource '%s' (repo %d) is in Mattin DB but absent "
+                    "from both S3 and local storage — skipping",
+                    resource.uri, repository_id,
+                )
+
+        # ── commit new Resource records ─────────────────────────────────────
+        if added_to_mattin:
+            try:
+                ResourceRepository.commit(db)
+            except Exception as exc:
+                logger.error("sync_with_s3: DB commit failed: %s", exc)
+                ResourceRepository.rollback(db)
+                raise
+
+        # ── trigger one ingestion job if something changed ──────────────────
+        ingestion_job_id: Optional[str] = None
+        if changed and silo.bedrock_datasource_id:
+            try:
+                ingestion_job_id = BedrockKBIngestionService.start_ingestion_job(silo)
+            except Exception as exc:
+                logger.warning("sync_with_s3: ingestion job failed: %s", exc)
+
+        return {
+            "added_to_mattin": added_to_mattin,
+            "uploaded_to_s3": uploaded_to_s3,
+            "orphaned_in_mattin": orphaned_in_mattin,
+            "already_in_sync": already_in_sync,
+            "ingestion_job_id": ingestion_job_id,
+        }
+
+    @staticmethod
     def _cleanup_files(resources: List[Resource], repository_path: str):
         for resource in resources:
             file_path = os.path.join(repository_path, resource.uri)

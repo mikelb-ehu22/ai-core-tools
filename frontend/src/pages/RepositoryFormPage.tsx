@@ -8,6 +8,10 @@ interface RepositoryFormData {
   name: string;
   embedding_service_id?: number;
   vector_db_type: string;
+  bedrock_kb_id?: string;
+  bedrock_s3_bucket?: string;
+  bedrock_s3_prefix?: string;
+  bedrock_datasource_id?: string;
   transcription_service_id?: number;
   video_ai_service_id?: number;
 }
@@ -45,6 +49,10 @@ const RepositoryFormPage: React.FC = () => {
     name: '',
     embedding_service_id: undefined,
     vector_db_type: 'PGVECTOR',
+    bedrock_kb_id: undefined,
+    bedrock_s3_bucket: undefined,
+    bedrock_s3_prefix: undefined,
+    bedrock_datasource_id: undefined,
     transcription_service_id: undefined,
     video_ai_service_id: undefined,
   });
@@ -97,6 +105,10 @@ const RepositoryFormPage: React.FC = () => {
           name: repository.name ?? '',
           embedding_service_id: nextEmbeddingServiceId,
           vector_db_type: resolvedVectorDbType,
+          bedrock_kb_id: (repository as Record<string, unknown>).bedrock_kb_id as string | undefined,
+          bedrock_s3_bucket: (repository as Record<string, unknown>).bedrock_s3_bucket as string | undefined,
+          bedrock_s3_prefix: (repository as Record<string, unknown>).bedrock_s3_prefix as string | undefined,
+          bedrock_datasource_id: (repository as Record<string, unknown>).bedrock_datasource_id as string | undefined,
           transcription_service_id: repository.transcription_service_id ?? undefined,
           video_ai_service_id: repository.video_ai_service_id ?? undefined,
         });
@@ -141,6 +153,17 @@ const RepositoryFormPage: React.FC = () => {
       return;
     }
 
+    if (isNewRepository && formData.vector_db_type === 'BEDROCK_KB') {
+      if (!formData.bedrock_kb_id?.trim()) {
+        setError('Knowledge Base ID is required for AWS Bedrock KB repositories');
+        return;
+      }
+      if (!formData.bedrock_s3_bucket?.trim()) {
+        setError('S3 Bucket is required for AWS Bedrock KB repositories');
+        return;
+      }
+    }
+
     const normalizedVectorDbType = formData.vector_db_type.toUpperCase();
     const repositoryIdNumber = repositoryId ? Number.parseInt(repositoryId, 10) : 0;
     if (!isNewRepository && Number.isNaN(repositoryIdNumber)) {
@@ -152,6 +175,12 @@ const RepositoryFormPage: React.FC = () => {
       name: trimmedName,
       embedding_service_id: formData.embedding_service_id,
       vector_db_type: normalizedVectorDbType,
+      ...(isNewRepository && normalizedVectorDbType === 'BEDROCK_KB' && {
+        bedrock_kb_id: formData.bedrock_kb_id?.trim() || undefined,
+        bedrock_s3_bucket: formData.bedrock_s3_bucket?.trim() || undefined,
+        bedrock_s3_prefix: formData.bedrock_s3_prefix?.trim() || undefined,
+        bedrock_datasource_id: formData.bedrock_datasource_id?.trim() || undefined,
+      }),
       transcription_service_id: formData.transcription_service_id,
       video_ai_service_id: formData.video_ai_service_id,
     };
@@ -280,7 +309,8 @@ const RepositoryFormPage: React.FC = () => {
           {isNewRepository && (
             <div>
               <label htmlFor="embedding_service_id" className="block text-sm font-medium text-gray-700 mb-2">
-                Embedding Service <span className="text-red-500">*</span>
+                {formData.vector_db_type === 'BEDROCK_KB' ? 'AWS Credentials Service' : 'Embedding Service'}{' '}
+                <span className="text-red-500">*</span>
               </label>
               <select
                 id="embedding_service_id"
@@ -302,9 +332,97 @@ const RepositoryFormPage: React.FC = () => {
                 ))}
               </select>
               <p className="text-sm text-gray-500 mt-1">
-                This embedding service will be used for the silo that's automatically created with this repository
+                {formData.vector_db_type === 'BEDROCK_KB'
+                  ? 'Select an AWS Bedrock embedding service — its credentials will be used to access S3 and Bedrock.'
+                  : "This embedding service will be used for the silo that's automatically created with this repository"}
               </p>
             </div>
+          )}
+
+          {/* AWS Bedrock KB fields (only for new BEDROCK_KB repositories) */}
+          {isNewRepository && formData.vector_db_type === 'BEDROCK_KB' && (
+            <>
+              <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 text-sm text-orange-800">
+                <strong>AWS Bedrock Knowledge Base</strong> — Files uploaded to this repository will be stored
+                in your S3 bucket and synced to your Bedrock KB via an ingestion job. The KB must already exist
+                in AWS.
+              </div>
+
+              {/* Knowledge Base ID */}
+              <div>
+                <label htmlFor="bedrock_kb_id" className="block text-sm font-medium text-gray-700 mb-2">
+                  Knowledge Base ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="bedrock_kb_id"
+                  value={formData.bedrock_kb_id || ''}
+                  onChange={(e) => setFormData({ ...formData, bedrock_kb_id: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
+                  placeholder="e.g. ABCDEF1234"
+                  required
+                />
+                <p className="text-sm text-gray-500 mt-1">
+                  The Bedrock Knowledge Base ID from the AWS Console.
+                </p>
+              </div>
+
+              {/* S3 Bucket */}
+              <div>
+                <label htmlFor="bedrock_s3_bucket" className="block text-sm font-medium text-gray-700 mb-2">
+                  S3 Bucket <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="bedrock_s3_bucket"
+                  value={formData.bedrock_s3_bucket || ''}
+                  onChange={(e) => setFormData({ ...formData, bedrock_s3_bucket: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
+                  placeholder="my-kb-bucket"
+                  required
+                />
+                <p className="text-sm text-gray-500 mt-1">
+                  S3 bucket linked to the KB data source — uploaded files will be stored here.
+                </p>
+              </div>
+
+              {/* S3 Prefix (optional) */}
+              <div>
+                <label htmlFor="bedrock_s3_prefix" className="block text-sm font-medium text-gray-700 mb-2">
+                  S3 Prefix <span className="text-gray-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  id="bedrock_s3_prefix"
+                  value={formData.bedrock_s3_prefix || ''}
+                  onChange={(e) => setFormData({ ...formData, bedrock_s3_prefix: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
+                  placeholder="kb-docs/project-a"
+                />
+                <p className="text-sm text-gray-500 mt-1">
+                  Optional folder prefix within the bucket (e.g. <code>kb-docs/project-a</code>).
+                </p>
+              </div>
+
+              {/* Data Source ID (optional but needed for ingestion trigger) */}
+              <div>
+                <label htmlFor="bedrock_datasource_id" className="block text-sm font-medium text-gray-700 mb-2">
+                  Data Source ID <span className="text-gray-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  id="bedrock_datasource_id"
+                  value={formData.bedrock_datasource_id || ''}
+                  onChange={(e) => setFormData({ ...formData, bedrock_datasource_id: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono"
+                  placeholder="e.g. DATASRC1234"
+                />
+                <p className="text-sm text-gray-500 mt-1">
+                  The S3 data source ID inside your KB. If provided, an ingestion job is triggered
+                  automatically on each file upload.
+                </p>
+              </div>
+            </>
           )}
 
           {/* Transcription Service */}

@@ -23,13 +23,18 @@ class VectorStoreFactory:
     SUPPORTED_TYPES = {
         'PGVECTOR': 'PGVector (PostgreSQL with pgvector extension)',
         'QDRANT': 'Qdrant vector database',
+        'BEDROCK_KB': 'AWS Bedrock Knowledge Base (read-only, externally managed)',
         'PINECONE': 'Pinecone vector database (future support)',
         'WEAVIATE': 'Weaviate vector database (future support)',
         'CHROMA': 'Chroma vector database (future support)',
     }
 
-    # Types that are currently implemented and can be selected by users
+    # Types backed by a self-managed index (PGVector / Qdrant singletons).
+    # Used by domain_service and repository_service to gate ingestion support.
     IMPLEMENTED_TYPES = ('PGVECTOR', 'QDRANT')
+
+    # All vector DB types valid for Silo creation (includes read-only external backends).
+    SILO_VECTOR_DB_TYPES = ('PGVECTOR', 'QDRANT', 'BEDROCK_KB')
 
     _instances: Dict[str, VectorStoreInterface] = {}
 
@@ -69,7 +74,7 @@ class VectorStoreFactory:
 
     @staticmethod
     def get_available_type_options() -> List[Dict[str, str]]:
-        """Expose implemented vector DB choices with human-friendly labels."""
+        """Expose self-managed vector DB choices (PGVector, Qdrant) for repositories and domains."""
 
         options: List[Dict[str, str]] = []
         for key in VectorStoreFactory.IMPLEMENTED_TYPES:
@@ -79,6 +84,58 @@ class VectorStoreFactory:
                 'label': label
             })
         return options
+
+    @staticmethod
+    def get_silo_type_options() -> List[Dict[str, str]]:
+        """Expose all valid silo vector DB choices, including read-only external backends."""
+
+        options: List[Dict[str, str]] = []
+        for key in VectorStoreFactory.SILO_VECTOR_DB_TYPES:
+            label = VectorStoreFactory.SUPPORTED_TYPES.get(key, key)
+            options.append({
+                'code': key,
+                'label': label
+            })
+        return options
+
+    @staticmethod
+    def get_bedrock_kb_store(silo) -> VectorStoreInterface:
+        """Return a per-silo BedrockKnowledgeBaseStore for the given Silo.
+
+        Unlike the singleton stores returned by ``get_vector_store``, Bedrock KB
+        stores are instantiated per call because each silo may reference a
+        different KB ID and credentials.
+
+        Args:
+            silo: Silo ORM instance with ``bedrock_kb_id`` set and a linked
+                ``embedding_service`` of provider Bedrock (used for credentials).
+
+        Raises:
+            ValueError: If ``bedrock_kb_id`` or ``embedding_service`` is missing.
+        """
+        from tools.vector_stores.bedrock_kb_store import BedrockKnowledgeBaseStore
+        from tools.aws_bedrock_utils import resolve_bedrock_credentials
+
+        kb_id = getattr(silo, 'bedrock_kb_id', None)
+        if not kb_id:
+            raise ValueError(
+                f"Silo {getattr(silo, 'silo_id', '?')} is of type BEDROCK_KB "
+                "but has no bedrock_kb_id configured."
+            )
+        embedding_service = getattr(silo, 'embedding_service', None)
+        if not embedding_service:
+            raise ValueError(
+                f"Silo {getattr(silo, 'silo_id', '?')} is of type BEDROCK_KB "
+                "but has no embedding service configured (required for AWS credentials)."
+            )
+
+        creds = resolve_bedrock_credentials(embedding_service)
+        logger.info(
+            "BedrockKnowledgeBaseStore: initialising for kb_id=%s, region=%s",
+            kb_id,
+            creds.get('region_name'),
+        )
+        return BedrockKnowledgeBaseStore(kb_id=kb_id, creds=creds)
         
     
     @staticmethod
